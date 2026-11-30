@@ -1,8 +1,8 @@
-"""Simula actividad realista del 1-oct al 24-nov-2026 sobre la base de demostración.
+"""Simula actividad realista del 1-oct al 1-dic-2026 sobre la base de demostración.
 
-Préstamos, devoluciones, sanciones y solicitudes ocurren hasta el 24-nov. Al cierre quedan
-reservas ya confirmadas o pendientes que empiezan del 25 al 30-nov y algunas en diciembre,
-préstamos activos y vencidos, y sanciones vigentes (por atraso, daño y pérdida).
+Préstamos, devoluciones, sanciones y solicitudes ocurren hasta el 1-dic. Al cierre quedan
+exactamente 5 recursos prestados (3 en plazo y 2 vencidos al 2-dic), reservas confirmadas o
+pendientes que empiezan desde el 2-dic y sanciones vigentes (por atraso, daño y pérdida).
 
 Borra solo las acciones (reservas, préstamos, sanciones, cierres), conserva ítems y
 usuarios (el padrón de `datos_demo`), y genera la historia a través de la API real con
@@ -33,10 +33,15 @@ LIMA = ZoneInfo("America/Lima")
 CLAVE = "demo1234"
 ADMIN = "admin@escuela.edu"
 LUIS, LORENZO = "luis.ramos@escuela.edu", "lorenzo.quispe@escuela.edu"
-DOCENTE = "yessenia.yari@escuela.edu"
+DOCENTES = ["yessenia.yari@escuela.edu", "marcela.quispe@escuela.edu",
+            "juan.gutierrez@escuela.edu", "edgar.sarmiento@escuela.edu",
+            "rolando.cardenas@escuela.edu"]
 DIEGO, RODRIGO = "diego.canqui@escuela.edu", "rodrigo.ramos@escuela.edu"
 IN_SITU, EXTERNA = "In situ (en sala)", "Externa (a domicilio)"
-INICIO, HOY = date(2026, 10, 1), date(2026, 11, 24)
+INICIO, HOY = date(2026, 10, 1), date(2026, 12, 1)
+# Desde aquí solo hay uso en sala y reservas futuras: los préstamos a domicilio aleatorios
+# ya se devolvieron al cierre, y los únicos prestados son los 5 del guion.
+CORTE_EXTERNO = date(2026, 11, 13)
 FERIADO = date(2026, 10, 8)
 CUPO = {"ESTUDIANTE": 3, "DOCENTE": 5}
 
@@ -210,7 +215,7 @@ class Simulacion:
         self.ocupacion.get(codigo, {}).pop(ref, None)
 
     def habilitado(self, correo, cantidad=1):
-        cupo = CUPO["DOCENTE" if correo == DOCENTE else "ESTUDIANTE"]
+        cupo = CUPO["DOCENTE" if correo in DOCENTES else "ESTUDIANTE"]
         vencido = any(c == correo and limite < self.hoy for c, limite in self.activos.values())
         return (self.carga.get(correo, 0) + cantidad <= cupo and not vencido
                 and self.sancion_hasta.get(correo, date.min) < self.hoy)
@@ -305,14 +310,14 @@ class Simulacion:
                 tirada = self.rnd.random()
                 atraso = (0 if tirada < 0.78 else self.rnd.randint(1, 4) if tirada < 0.95
                           else self.rnd.randint(6, 12))
-                # Algunos préstamos recientes siguen sin devolverse al cierre (vencidos).
-                nunca = nunca or (date(2026, 11, 9) <= limite < HOY and self.rnd.random() < 0.25)
             a_tiempo = limite - timedelta(days=self.rnd.choice([0, 0, 0, 1, 2]))
             while not laborable(a_tiempo):
                 a_tiempo -= timedelta(days=1)
             a_tiempo = max(a_tiempo, siguiente_laborable(self.hoy))
             dia = (date(2027, 1, 1) if nunca
                    else a_laborable(limite + timedelta(days=atraso)) if atraso else a_tiempo)
+            if not nunca and limite <= HOY < dia:   # nada aleatorio queda prestado al cierre
+                dia = a_tiempo
             # Un atraso no puede pisar la reserva ya confirmada de otra persona.
             if dia > limite and not all(self.libre(c, limite + timedelta(days=1), dia)
                                         for c in codigos):
@@ -436,6 +441,8 @@ class Simulacion:
         if not self.habilitado(correo):
             return
         tirada = self.rnd.random()
+        if self.hoy > CORTE_EXTERNO and (tirada < 0.45 or tirada >= 0.88):
+            return                                          # a domicilio: solo hasta el corte
         if tirada < 0.45:                                   # reserva de libro externa
             desde = siguiente_laborable(self.hoy, self.rnd.randint(1, 3))
             hasta = a_laborable(desde + timedelta(days=self.rnd.randint(3, 7)))
@@ -469,17 +476,18 @@ class Simulacion:
                                 weights=[78, 8, 5, 4, 5])[0]
 
     def llega_docente(self):
-        if not self.habilitado(DOCENTE, 3):
+        docente = self.rnd.choice(DOCENTES)
+        if not self.habilitado(docente, 3):
             return
-        if self.rnd.random() < 0.75:                        # material para su clase de hoy
+        if self.rnd.random() < 0.75 or self.hoy > CORTE_EXTERNO:   # material para su clase
             kit = self.rnd.choice(CLASE_DOCENTE)
             if all(self.libre(c, self.hoy, self.hoy) for c in kit):
-                self.prestar(DOCENTE, kit, IN_SITU)
+                self.prestar(docente, kit, IN_SITU)
         else:
             codigo = self.elegir({**LIBROS, "EQ-CAM-001": 2}, self.hoy,
                                  self.hoy + timedelta(days=16))
             if codigo:
-                self.prestar(DOCENTE, [codigo], EXTERNA, atraso=0)
+                self.prestar(docente, [codigo], EXTERNA, atraso=0)
 
     def programar_dias(self):
         dia = INICIO
@@ -502,6 +510,11 @@ class Simulacion:
                      ("LIB-NET", d(10, 26), d(11, 6)), ("LIB-AIMA", d(11, 12), d(12, 31))]
         for codigo, desde, hasta in apartados:    # que el azar no se los lleve
             self.ocupar(codigo, f"guion-{codigo}", desde, hasta)
+        # Los recursos que quedan prestados al cierre se apartan con otra clave: algunos
+        # ya tienen un apartado de octubre en el guion de Lorenzo.
+        for codigo, desde in (("LIB-DB", d(11, 16)), ("LIB-DDIA", d(11, 20)),
+                              ("LIB-CLRS", d(11, 20)), ("EQ-RPI-001", d(11, 20))):
+            self.ocupar(codigo, f"cierre-{codigo}", desde, d(12, 31))
 
         def reservar(correo, codigo, *args, **kw):
             self.liberar(codigo, f"guion-{codigo}")
@@ -537,12 +550,24 @@ class Simulacion:
                      perdido=(d(11, 5), 185))
         self.agendar(d(11, 12), "15:40", prestar_a_quien_pueda, "LIB-AIMA",
                      perdido=(False, 240))
+        # Los 5 prestados al cierre. Vencidos al 2-dic: el LIB-OS de Lorenzo (vence el 19-11)
+        # y este LIB-DB. En plazo: un libro de una docente y dos préstamos de estudiantes.
+        def prestar_al_azar(codigo, correo=None, **plan):
+            correo = correo or self.rnd.choice(
+                [c for c in self.estudiantes if self.habilitado(c)])
+            self.liberar(codigo, f"cierre-{codigo}")
+            self.prestar(correo, [codigo], EXTERNA, atraso=0, **plan)
+        self.agendar(d(11, 20), "09:40", prestar_al_azar, "LIB-DB", nunca=True)
+        self.agendar(d(11, 26), "10:15", prestar_al_azar, "LIB-DDIA",
+                     "marcela.quispe@escuela.edu")
+        self.agendar(d(11, 27), "11:30", prestar_al_azar, "LIB-CLRS")
+        self.agendar(d(11, 30), "16:20", prestar_al_azar, "EQ-RPI-001")
         # Solicitudes de fin de jornada que quedan pendientes para el día siguiente.
         self.agendar(HOY, "17:35", self.solicitud_pendiente)
         self.agendar(HOY, "17:48", self.solicitud_pendiente)
-        # Reservas que empiezan del 25 al 30-11 y algunas en diciembre: las de la mañana se
-        # confirman en el día; las de la tarde de hoy quedan pendientes al cierre.
-        for dia in (d(11, 18), d(11, 19), d(11, 20), d(11, 23), HOY):
+        # Reservas que empiezan desde el 2-12: las de la mañana se confirman en el día;
+        # las de la tarde de hoy quedan pendientes al cierre.
+        for dia in (d(11, 25), d(11, 26), d(11, 27), d(11, 30), HOY):
             for _ in range(self.rnd.randint(3, 4)):
                 self.agendar(dia, self.hora(9, 14), self.reserva_futura)
         self.agendar(HOY, "10:30", self.reserva_futura, docente=True)
@@ -550,7 +575,7 @@ class Simulacion:
         self.agendar(HOY, "17:25", self.reserva_futura)
 
     def reserva_futura(self, docente=False):
-        correo = DOCENTE if docente else self.rnd.choice(self.estudiantes)
+        correo = self.rnd.choice(DOCENTES if docente else self.estudiantes)
         if not self.habilitado(correo):
             return
         # Casi todas empiezan dentro de la semana siguiente al cierre; pocas, en diciembre.
@@ -622,12 +647,21 @@ def main():
             print(f"{tabla:24} {con.execute(f'SELECT count(*) FROM {tabla}').fetchone()[0]}")
         print("préstamos por estado:", dict(con.execute(
             "SELECT CASE WHEN fecha_devolucion IS NOT NULL THEN 'DEVUELTO' "
-            "WHEN fecha_devolucion_esperada < ? THEN 'VENCIDO' ELSE 'ACTIVO' END e, count(*) "
+            "WHEN fecha_devolucion_esperada <= ? THEN 'VENCIDO' ELSE 'ACTIVO' END e, count(*) "
             "FROM prestamos GROUP BY e", (HOY.isoformat(),)).fetchall()))
         print("reservas por estado: ", dict(con.execute(
             "SELECT estado, count(*) FROM reservas GROUP BY estado").fetchall()))
         print("sanciones por estado:", dict(con.execute(
             "SELECT estado, count(*) FROM sanciones GROUP BY estado").fetchall()))
+        # Requisito de la entrega: 25 artículos y 5 prestados (2 vencidos el día de la demo).
+        demo = (HOY + timedelta(days=1)).isoformat()
+        prestados = con.execute("SELECT count(*) FROM items WHERE estado='PRESTADO'").fetchone()[0]
+        vencidos = con.execute(
+            "SELECT count(*) FROM prestamos WHERE fecha_devolucion IS NULL "
+            "AND fecha_devolucion_esperada < ?", (demo,)).fetchone()[0]
+        total = con.execute("SELECT count(*) FROM items").fetchone()[0]
+        print(f"ítems: {total} · prestados: {prestados} · vencidos al {demo}: {vencidos}")
+        assert (total, prestados, vencidos) == (25, 5, 2), (total, prestados, vencidos)
 
 
 if __name__ == "__main__":

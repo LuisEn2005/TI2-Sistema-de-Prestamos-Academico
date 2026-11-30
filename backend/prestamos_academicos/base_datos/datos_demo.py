@@ -66,6 +66,14 @@ _ESTUDIANTES_DEMO = [
     ("Marving Alonzo Zamata Huaracha", "marving.zamata", "20230597"),
     ("Eduardo Josue Zela Quispe", "eduardo.zela", "20230603"),
 ]
+# Docentes de la escuela: (nombre, usuario del correo, código de empleado, contrato).
+_DOCENTES_DEMO = [
+    ("Yessenia Deysi Yari Ramos", "yessenia.yari", "DOC-001", "Tiempo completo"),
+    ("Marcela Quispe Cruz", "marcela.quispe", "DOC-002", "Tiempo completo"),
+    ("Juan Carlos Gutierrez Caceres", "juan.gutierrez", "DOC-003", "Tiempo completo"),
+    ("Edgar Sarmiento Calisaya", "edgar.sarmiento", "DOC-004", "Tiempo parcial"),
+    ("Rolando Jesus Cardenas Talavera", "rolando.cardenas", "DOC-005", "Tiempo parcial"),
+]
 # Estudiantes que además atienden el inventario (practicantes de laboratorio).
 _GESTORES_DEMO = {"luis.ramos": "GES-001", "lorenzo.quispe": "GES-002"}
 
@@ -79,9 +87,10 @@ def _padron_demo():
             perfiles["GESTOR_INVENTARIO"] = {"codigo_empleado": _GESTORES_DEMO[usuario],
                                              "area_responsable": "Laboratorios"}
         yield nombre, f"{usuario}@escuela.edu", perfiles
-    yield "Yessenia Deysi Yari Ramos", "yessenia.yari@escuela.edu", {
-        "DOCENTE": {"codigo_empleado": "DOC-001", "tipo_contrato": "Tiempo completo",
-                     "vinculacion_vigente": True}}
+    for nombre, usuario, codigo, contrato in _DOCENTES_DEMO:
+        yield nombre, f"{usuario}@escuela.edu", {
+            "DOCENTE": {"codigo_empleado": codigo, "tipo_contrato": contrato,
+                        "vinculacion_vigente": True}}
 
 
 @cache
@@ -177,9 +186,6 @@ _ITEMS_DEMO = [
     dict(tipo="MOBILIARIO", codigo="MOB-SILLA-001", nombre="Silla ergonómica",
          categoria="Laboratorio",
          atributos=dict(tipoMobiliario="Silla", ubicacionHabitual="Laboratorio de cómputo")),
-    dict(tipo="MOBILIARIO", codigo="MOB-RACK-001", nombre="Rack para equipos de red",
-         categoria="Redes",
-         atributos=dict(tipoMobiliario="Rack", ubicacionHabitual="Laboratorio de redes")),
     dict(tipo="MOBILIARIO", codigo="MOB-PIZ-001", nombre="Pizarra acrílica móvil",
          categoria="Aulas",
          atributos=dict(tipoMobiliario="Pizarra", ubicacionHabitual="Aula de proyectos")),

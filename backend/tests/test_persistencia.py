@@ -138,7 +138,7 @@ class MigracionTest(unittest.TestCase):
                 self.assertEqual(acceso.status_code, 200, acceso.json)
 
             items = {i["codigo"]: i for i in c.get("/api/items?limite=50").json["items"]}
-            self.assertEqual(len(items), 26)
+            self.assertEqual(len(items), 25)
             self.assertEqual(items["LIB-CLRS"]["estado"], "PRESTADO")
             self.assertEqual(items["LIB-CLRS"]["tipo"], "LIBRO")
             self.assertEqual(items["EQ-META"]["estado"], "DISPONIBLE")
@@ -157,7 +157,7 @@ class MigracionTest(unittest.TestCase):
             # Segunda ejecución: las migraciones no se repiten ni duplican datos.
             c2 = create_app(f"sqlite:///{ruta}", datos_demo=True, secret_key="k").test_client()
             self.assertEqual(len(c2.get("/api/usuarios", headers=h).json), len(usuarios))
-            self.assertEqual(c2.get("/api/items").json["total"], 26)
+            self.assertEqual(c2.get("/api/items").json["total"], 25)
 
     def test_base_nueva_se_crea_con_alembic_y_conserva_datos_al_reiniciar(self):
         with TemporaryDirectory() as d:
@@ -177,7 +177,7 @@ class MigracionTest(unittest.TestCase):
             reabierto = c2.get("/api/prestamos", headers=h).json["prestamos"]
             self.assertEqual([(p["modalidad"], len(p["items"])) for p in reabierto],
                              [("Externa (a domicilio)", 1)])
-            self.assertEqual(c2.get("/api/items").json["total"], 26)
+            self.assertEqual(c2.get("/api/items").json["total"], 25)
             con = sqlite3.connect(Path(d) / "nueva.sqlite")
             self.assertEqual(con.execute("SELECT version_num FROM alembic_version").fetchone()[0], "0017")
             self.assertEqual(con.execute(

@@ -86,7 +86,8 @@ if (sesion) {
   if (puedeRegistrar) {
     $('#registro').hidden = false;
     try {
-      const usuarios = await api.get<UsuarioDTO[]>('/api/usuarios/prestatarios');
+      // todos: sin tope de 50 y con quienes ya tienen otra sanción (también responden por un daño).
+      const usuarios = await api.get<UsuarioDTO[]>('/api/usuarios/prestatarios', { todos: 'true' });
       opciones($<HTMLSelectElement>('#usuario'),
         usuarios.map((u) => [String(u.id), `${u.nombre} (${u.correo})`]));
       await cargarRecursos();

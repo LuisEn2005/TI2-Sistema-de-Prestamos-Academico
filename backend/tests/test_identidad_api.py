@@ -174,7 +174,9 @@ class GestionUsuariosTest(ApiBase):
         prestatarios = self.cliente.get("/api/usuarios/prestatarios", headers=gestor)
         self.assertEqual(prestatarios.status_code, 200)
         self.assertEqual(set(prestatarios.json[0]), {"id", "nombre", "correo", "roles"})
-        roles = {u["correo"]: u["roles"] for u in prestatarios.json}
+        # La búsqueda por defecto se corta en 50: el padrón completo se lista con todos=true.
+        todos = self.cliente.get("/api/usuarios/prestatarios?todos=true", headers=gestor).json
+        roles = {u["correo"]: u["roles"] for u in todos}
         self.assertEqual((roles[ESTUDIANTE], roles[DOCENTE]), (["ESTUDIANTE"], ["DOCENTE"]))
         self.assertNotIn(ADMIN, [u["correo"] for u in prestatarios.json])
         # Espacio de administración: solo el listado completo del historial.

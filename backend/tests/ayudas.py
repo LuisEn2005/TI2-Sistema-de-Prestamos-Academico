@@ -56,7 +56,8 @@ class ApiBase(unittest.TestCase):
         cabeceras = cabeceras or self.ingresar()
         respuesta = self.cliente.get("/api/usuarios", headers=cabeceras)
         if respuesta.status_code == 403:
-            respuesta = self.cliente.get("/api/usuarios/prestatarios", headers=cabeceras)
+            respuesta = self.cliente.get("/api/usuarios/prestatarios",
+                                         query_string={"todos": "true"}, headers=cabeceras)
         self.assertEqual(respuesta.status_code, 200, respuesta.json)
         lista = respuesta.json
         return next(u["id"] for u in lista if u["correo"] == correo)

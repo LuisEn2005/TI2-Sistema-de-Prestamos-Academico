@@ -181,7 +181,7 @@ reglas que hoy aplica el backend.
 | Concepto | Responsabilidad |
 |---|---|
 | **Usuario** | Identidad única; decide si está habilitado (RN1). |
-| **Perfil** (5 subtipos) | Rol del usuario con sus datos y vigencia (matrícula/vinculación). |
+| **Perfiles** (5 tipos) | Rol del usuario con sus datos y vigencia (matrícula/vinculación); 0..1 de cada tipo y al menos uno. |
 | **Item** (Libro, Equipo, Mobiliario, Material) | Recurso prestable con estado físico y ciclo de vida. |
 | **TipoRecurso** | Catálogo de tipos; permite agregar tipos sin cambiar el modelo. |
 | **Modalidad** | In situ o Externa; puede desactivarse. |
@@ -203,10 +203,8 @@ class Usuario {
   nombre: String
   correo: String
   activo: Boolean
+  /roles: RolUsuario [1..5]
   /habilitado: Boolean
-}
-class Perfil {
-  <<abstract>>
 }
 class PerfilEstudiante {
   codigoEstudiante: String
@@ -232,12 +230,11 @@ class PerfilAdministradorSistema {
   fechaAsignacion: Date
 }
 
-Usuario "1" *-- "1..5" Perfil : tiene
-Perfil <|-- PerfilEstudiante
-Perfil <|-- PerfilDocente
-Perfil <|-- PerfilAdministrativo
-Perfil <|-- PerfilGestorInventario
-Perfil <|-- PerfilAdministradorSistema
+Usuario *-- "0..1" PerfilEstudiante : tiene
+Usuario *-- "0..1" PerfilDocente : tiene
+Usuario *-- "0..1" PerfilAdministrativo : tiene
+Usuario *-- "0..1" PerfilGestorInventario : tiene
+Usuario *-- "0..1" PerfilAdministradorSistema : tiene
 
 class Item {
   <<abstract>>
