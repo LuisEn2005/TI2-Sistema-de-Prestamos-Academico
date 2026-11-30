@@ -8,13 +8,13 @@
 
 ## 1. Introducción y alcance
 
-El Sistema de Préstamos gestiona el préstamo de recursos (equipos, libros, materiales) de la escuela de computación a usuarios autorizados (estudiantes matriculados y personal perteneciente a la escuela: docentes, administrativos, auxiliares). Cubre todo el ciclo: catalogar el inventario, reservar, prestar, devolver, sancionar por incumplimiento y consultar historial.
+El Sistema de Préstamos gestiona el préstamo de recursos (equipos, libros, materiales y mobiliario) de la escuela de computación a usuarios autorizados (estudiantes matriculados y personal perteneciente a la escuela: docentes y administrativos). Cubre todo el ciclo: catalogar el inventario, reservar, prestar, devolver, sancionar por incumplimiento y consultar historial.
 
 **Supuestos declarados** (ajustar si el docente indica otra cosa):
 - "Modalidades" = tipos de préstamo según lugar de uso (**In situ / Sala** vs. **Externo / Domicilio**), cada uno con reglas propias de plazo y elegibilidad.
-- Las sanciones se generan automáticamente por retraso o daño, y bloquean nuevos préstamos mientras estén activas.
-- Puede haber recursos de distinto tipo (libro, equipo, material) modelados bajo un inventario común con atributos específicos por tipo.
-- Un usuario puede tener varios roles a la vez (ej. estudiante que además es auxiliar de laboratorio) — se modela como rol, no como subtipo excluyente.
+- Las sanciones por retraso se generan automáticamente al devolver fuera de plazo, con una duración configurable por perfil (días de sanción por día de atraso); las de daño o pérdida las registra el gestor. Mientras estén activas bloquean nuevos préstamos y reservas.
+- Puede haber recursos de distinto tipo (libro, equipo, material, mobiliario) modelados bajo un inventario común con atributos específicos por tipo.
+- Un usuario puede tener varios roles a la vez (ej. estudiante que además es gestor de inventario) — se modela como perfiles, no como subtipo excluyente.
 
 ---
 
@@ -24,9 +24,9 @@ El Sistema de Préstamos gestiona el préstamo de recursos (equipos, libros, mat
 |---|---|
 | **Estudiante matriculado** | Usuario con matrícula vigente en la escuela; puede reservar y solicitar préstamos según su política de perfil. |
 | **Docente / Personal de la escuela** | Usuario perteneciente a planta docente/administrativa; suele tener políticas más flexibles (más ítems, más días). |
-| **Bibliotecario / Encargado de inventario** | Administra el catálogo, registra altas/bajas de ítems, aprueba o rechaza reservas, entrega y recibe préstamos. |
-| **Administrador del sistema** | Configura políticas del servicio, modalidades, tipos de sanción y parámetros globales; gestiona usuarios y roles. |
-| **Sistema (automático)** | Genera sanciones por vencimiento, actualiza estados de inventario/reserva, envía notificaciones. |
+| **Gestor de inventario** | Administra el catálogo, registra altas/bajas de ítems, confirma o rechaza reservas, entrega y recibe préstamos y registra sanciones por daño o pérdida. |
+| **Administrador del sistema** | Configura las políticas del servicio (cupo, plazos, tipos permitidos y días de sanción por día de atraso), activa o desactiva modalidades, registra cierres institucionales, levanta sanciones y gestiona usuarios y roles. |
+| **Sistema (automático)** | Genera la sanción por retraso al registrar una devolución tardía, actualiza estados de inventario/reserva, expira reservas no atendidas, cierra sanciones cumplidas y reprograma fechas afectadas por cierres. No envía notificaciones. |
 
 ---
 
@@ -75,167 +75,360 @@ El Sistema de Préstamos gestiona el préstamo de recursos (equipos, libros, mat
 
 ---
 
-## 5. Reglas del negocio clave
+## 5. Reglas del negocio
 
-1. Un usuario con al menos una sanción **activa** no puede generar nuevos préstamos ni reservas.
-2. El plazo de devolución se calcula a partir de la **modalidad** del préstamo y la **política** asociada al rol del usuario.
-3. Un ítem solo puede estar en un préstamo activo a la vez; las reservas futuras no alteran su estado físico y se reflejan en el calendario.
-4. Una reserva no recogida expira al terminar su fecha de inicio.
-5. No existe renovación de préstamos ni reutilización del recurso el mismo día de su devolución.
-6. Toda sanción registra su origen (retraso, daño, pérdida) y su estado (activa/cerrada).
-7. Préstamos activos y reservas activas comparten el cupo máximo de la política del usuario.
-8. No se entregan ni reciben recursos los fines de semana o durante un cierre institucional.
-9. Un cierre desplaza obligaciones afectadas al siguiente rango laborable sin generar atraso y deja registro del aplazamiento.
-10. La fecha se calcula en `America/Lima`; los instantes de auditoría se almacenan en UTC y se presentan en la zona institucional.
+Reglas vigentes según la implementación actual. RN1–RN10 conservan su número
+original porque el código y los sprints las citan; RN11 en adelante formalizan
+reglas que hoy aplica el backend.
+
+### 5.1 Transversales
+
+| ID | Regla |
+|---|---|
+| RN10 | La fecha de negocio (plazos, atrasos, vencimientos) se calcula en `America/Lima`; los instantes de auditoría se guardan en UTC y se muestran en la zona institucional. |
+| RN11 | Toda operación que cambia estado se confirma en una sola transacción: si una regla falla, no se guarda nada. |
+| RN12 | Una tarea diaria (00:01, Lima) expira reservas no atendidas y cierra sanciones cumplidas; también se ejecuta al arrancar el servicio y antes de las operaciones que dependen de ello. |
+
+### 5.2 Usuarios, perfiles y acceso
+
+| ID | Regla |
+|---|---|
+| RN13 | Un usuario tiene al menos un perfil y como máximo uno de cada tipo: Estudiante, Docente, Administrativo, Gestor de inventario, Administrador del sistema. Sus roles se deducen de los perfiles que posee. |
+| RN14 | Solo Estudiante, Docente y Administrativo son **perfiles prestatarios**. El gestor y el administrador no reciben préstamos con esos perfiles. |
+| RN15 | El correo es único y se guarda en minúsculas; los códigos de estudiante y de empleado son únicos. La contraseña tiene al menos 8 caracteres; un usuario sin contraseña no puede iniciar sesión. |
+| RN1 | Un usuario está **habilitado** para reservar o recibir un préstamo solo si: está activo, tiene un perfil prestatario con matrícula/vinculación vigente y no tiene sanciones activas. |
+| RN16 | Si el usuario tiene varios perfiles prestatarios debe indicar con cuál opera; ese perfil debe tener vinculación vigente y determina la política aplicada. |
+| RN17 | Debe existir siempre al menos un administrador activo. Nadie puede desactivarse a sí mismo ni quitarse su propio rol de administrador. |
+| RN18 | Desactivar un usuario o cambiar su contraseña invalida todas sus sesiones abiertas. |
+| RN19 | Los permisos de un usuario son los de sus roles **intersectados** con los del espacio de trabajo activo: Personal (prestatarios), Inventario (gestor o administrador) y Administración (solo administrador). |
+
+### 5.3 Inventario
+
+| ID | Regla |
+|---|---|
+| RN20 | Cada recurso pertenece a un tipo registrado (Libro, Equipo, Mobiliario, Material) con atributos propios obligatorios u opcionales; el tipo no cambia después del registro. Un tipo nuevo no modifica el esquema. |
+| RN21 | El código del recurso es único y se guarda en mayúsculas. Todo recurso nuevo inicia `DISPONIBLE`. |
+| RN22 | Transiciones permitidas: `DISPONIBLE → PRESTADO / EN_MANTENIMIENTO / DADO_DE_BAJA / EXTRAVIADO`; `PRESTADO → DISPONIBLE / EN_MANTENIMIENTO / EXTRAVIADO / DADO_DE_BAJA`; `EN_MANTENIMIENTO → DISPONIBLE / DADO_DE_BAJA / EXTRAVIADO`; `EXTRAVIADO → DISPONIBLE / DADO_DE_BAJA`. `DADO_DE_BAJA` es final. |
+| RN23 | `PRESTADO` solo lo asignan y retiran la entrega y la devolución; el gestor no puede cambiar manualmente el estado de un recurso prestado. |
+| RN24 | Un recurso con reservas activas no puede marcarse como no disponible hasta resolverlas. |
+| RN3 | Un recurso está en un solo préstamo activo a la vez. Las reservas futuras no cambian su estado físico; solo se reflejan en el calendario (`DISPONIBLE`, `RESERVADO`, `NO_DISPONIBLE`). |
+
+### 5.4 Configuración del servicio
+
+| ID | Regla |
+|---|---|
+| RN25 | Existe una **política por perfil prestatario** (PoliticaRol) con el cupo máximo (1–50) y los días de sanción por día de atraso (1–30). |
+| RN26 | Existe una **política de servicio** por cada combinación perfil–modalidad, con el plazo en días (1–365) y los tipos de recurso permitidos. |
+| RN27 | Las modalidades son *In situ (en sala)* y *Externa (a domicilio)*. In situ siempre termina el mismo día y su plazo no es editable. Una modalidad desactivada no admite nuevas reservas ni préstamos. |
+| RN7 | Préstamos activos (ítems) y reservas activas (pendientes y confirmadas) comparten el cupo máximo del perfil. |
+
+### 5.5 Calendario laboral
+
+| ID | Regla |
+|---|---|
+| RN8 | No se entregan ni reciben recursos los sábados, domingos o durante un cierre institucional activo. Inicio y fin de una reserva también deben ser laborables. |
+| RN28 | Un cierre (Feriado, Huelga, Otro) no puede comenzar en el pasado ni superponerse con otro cierre activo. |
+| RN9 | Al registrar o activar un cierre, los préstamos que vencían en él pasan al siguiente día laborable (queda un *aplazamiento*) y las reservas activas afectadas se reprograman (queda un evento `REPROGRAMADA`), sin generar atraso. |
+
+### 5.6 Reservas
+
+| ID | Regla |
+|---|---|
+| RN29 | Solo un usuario habilitado (RN1) reserva, sobre un recurso `DISPONIBLE` o `PRESTADO`, con un tipo permitido por su política. |
+| RN30 | La reserva empieza desde el siguiente día laborable y como máximo 90 días después de hoy. In situ: inicio = fin. Externa: entre 1 y el plazo de la política. |
+| RN31 | El mismo usuario no puede tener dos solicitudes activas superpuestas del mismo recurso. |
+| RN32 | No se acepta una solicitud si el rango choca con una reserva confirmada o un préstamo activo; el sistema propone el primer rango libre. Varias solicitudes **pendientes** de distintos usuarios sí pueden competir por el mismo rango. |
+| RN33 | El gestor confirma una pendiente (puede acortar el fin, no ampliarlo) solo si el rango sigue libre y el cupo lo permite; al confirmar, las pendientes superpuestas se rechazan automáticamente. |
+| RN34 | Pendiente: el titular la **retira** o el gestor la **rechaza** con motivo. Confirmada: el titular o el gestor la **cancela** (el gestor indica motivo). |
+| RN4 | Una reserva pendiente o confirmada que no se atiende expira al terminar su fecha de inicio. |
+| RN35 | Una reserva confirmada se convierte en préstamo solo en su fecha de inicio, con la misma modalidad, pudiendo acortar el fin; el usuario debe seguir habilitado. |
+| RN36 | Cada cambio de una reserva deja un evento inmutable con actor (usuario o sistema), motivo y fechas anteriores/nuevas. |
+
+### 5.7 Préstamos y devoluciones
+
+| ID | Regla |
+|---|---|
+| RN2 | La fecha límite sale de la política del perfil y la modalidad: 1 día vence el mismo día; N días vence hoy + N, y si cae en día no laborable pasa al siguiente laborable. El gestor puede fijar una fecha anterior. |
+| RN37 | Un préstamo incluye uno o más recursos distintos (máx. 50), todos `DISPONIBLE`, de tipos permitidos y sin exceder el cupo (RN7). |
+| RN38 | No se presta directamente un recurso con solicitudes pendientes o reservas confirmadas dentro del rango del préstamo. |
+| RN5 | No existe renovación. Un recurso devuelto vuelve a prestarse desde el siguiente día laborable, no el mismo día. |
+| RN39 | La devolución es total: se indica la condición de cada recurso. Buen estado → `DISPONIBLE`; Dañado → `EN_MANTENIMIENTO`; Perdido → `EXTRAVIADO`. |
+| RN40 | Si un recurso vuelve dañado o perdido, sus reservas futuras se cancelan (confirmadas) o rechazan (pendientes). Si vuelve tarde y bien, las reservas confirmadas siguientes se reprograman. |
+| RN41 | Quedan registrados quién entregó y quién recibió el préstamo. |
+
+### 5.8 Sanciones
+
+| ID | Regla |
+|---|---|
+| RN6 | Toda sanción tiene origen (`RETRASO`, `DANO`, `PERDIDA`) y estado (`ACTIVA`, `CERRADA`). |
+| RN42 | Una devolución con atraso genera automáticamente una sanción `RETRASO` de *días de atraso × factor del perfil* días. |
+| RN43 | Una sanción manual (gestor) solo se registra sobre un recurso que el usuario devolvió `DANADO` o `PERDIDO`; el origen se deduce de esa condición. Requiere motivo y duración (1–365 días) y/o monto en PEN (0.01–99 999 999.99). Un recurso admite una sola sanción. |
+| RN44 | Una sanción nueva empieza cuando termina la última activa del usuario, de modo que no se superponen. Las sanciones solo con monto no tienen fin: duran hasta cerrarse. |
+| RN45 | Una sanción se cierra automáticamente al vencer su fecha fin, o manualmente por el administrador indicando la resolución (pago, reposición, etc.). Solo una sanción activa puede cerrarse. |
+
+### 5.9 Historial y reportes
+
+| ID | Regla |
+|---|---|
+| RN46 | El historial unifica préstamos, reservas y sanciones; cada usuario ve y exporta a PDF solo lo suyo; el personal ve el historial global y exporta reportes de cualquier usuario o recurso. |
 
 ---
 
 ## 6. Modelo de dominio
 
-### 6.1 Entidades principales y responsabilidades
+### 6.1 Conceptos principales
 
-| Entidad | Responsabilidad |
+| Concepto | Responsabilidad |
 |---|---|
-| **Usuario** | Identidad y rol de quien interactúa con el sistema. |
-| **PoliticaRol** | Cupo compartido y factor de sanción que corresponden a cada rol. |
-| **PoliticaServicio** | Plazo y tipos permitidos para una combinación rol–modalidad. |
-| **Item** (superclase) | Recurso prestable; se especializa en `Libro`, `Equipo`, `Material`. |
-| **Modalidad** | Forma en que se realiza el préstamo (in situ / externo) y su regla de plazo. |
-| **Reserva** | Intención de préstamo futuro sobre un ítem. |
-| **Prestamo** | Transacción activa/cerrada de entrega y devolución de uno o más ítems. |
-| **DetallePrestamo** | Relación entre un préstamo y cada ítem incluido (permite préstamos multi-ítem). |
-| **Sancion** | Restricción temporal sobre un usuario, con motivo y vigencia. |
-| **EventoReserva / AplazamientoPrestamo** | Registros auditables del ciclo de una reserva y de las fechas movidas por cierres. |
+| **Usuario** | Identidad única; decide si está habilitado (RN1). |
+| **Perfil** (5 subtipos) | Rol del usuario con sus datos y vigencia (matrícula/vinculación). |
+| **Item** (Libro, Equipo, Mobiliario, Material) | Recurso prestable con estado físico y ciclo de vida. |
+| **TipoRecurso** | Catálogo de tipos; permite agregar tipos sin cambiar el modelo. |
+| **Modalidad** | In situ o Externa; puede desactivarse. |
+| **PoliticaRol** | Cupo compartido y factor de sanción de un perfil prestatario. |
+| **PoliticaServicio** | Plazo y tipos permitidos para un par perfil–modalidad. |
+| **Reserva** / **EventoReserva** | Solicitud por rango de un recurso y su historial inmutable. |
+| **Prestamo** / **DetallePrestamo** | Entrega de uno o más recursos y la condición de cada uno al volver. |
+| **AplazamientoPrestamo** | Registro de una fecha límite movida por un cierre. |
+| **DiaNoLaborable** | Cierre institucional (feriado, huelga, otro). |
+| **Sancion** | Bloqueo por retraso, daño o pérdida, con duración y/o monto. |
 
-### 6.2 Diagrama de clases (Mermaid)
+### 6.2 Diagrama de clases conceptual
 
 ```mermaid
 classDiagram
-    class Usuario {
-        +int id
-        +string nombre
-        +string codigo_institucional
-        +string rol
-        +bool matricula_vigente
-        +tieneSancionActiva() bool
-    }
+direction LR
 
-    class PoliticaServicio {
-        +int id
-        +string rol_aplicable
-        +int modalidad_id
-        +int dias_prestamo
-    }
+class Usuario {
+  nombre: String
+  correo: String
+  activo: Boolean
+  /habilitado: Boolean
+}
+class Perfil {
+  <<abstract>>
+}
+class PerfilEstudiante {
+  codigoEstudiante: String
+  matriculaVigente: Boolean
+}
+class PerfilDocente {
+  codigoEmpleado: String
+  tipoContrato: String
+  vinculacionVigente: Boolean
+}
+class PerfilAdministrativo {
+  codigoEmpleado: String
+  cargoAdministrativo: String
+  vinculacionVigente: Boolean
+}
+class PerfilGestorInventario {
+  codigoEmpleado: String
+  areaResponsable: String
+  fechaAsignacion: Date
+}
+class PerfilAdministradorSistema {
+  codigoEmpleado: String
+  fechaAsignacion: Date
+}
 
-    class Item {
-        <<abstract>>
-        +int id
-        +string codigo
-        +string nombre
-        +string categoria
-        +string estado
-    }
+Usuario "1" *-- "1..5" Perfil : tiene
+Perfil <|-- PerfilEstudiante
+Perfil <|-- PerfilDocente
+Perfil <|-- PerfilAdministrativo
+Perfil <|-- PerfilGestorInventario
+Perfil <|-- PerfilAdministradorSistema
 
-    class Libro {
-        +string isbn
-        +string autor
-        +string editorial
-    }
+class Item {
+  <<abstract>>
+  codigo: String
+  nombre: String
+  categoria: String
+  estado: EstadoItem
+}
+class Libro {
+  isbn: String
+  autor: String
+  editorial: String
+}
+class Equipo {
+  numeroSerie: String
+  marcaModelo: String
+}
+class Mobiliario {
+  tipoMobiliario: String
+  ubicacionHabitual: String
+}
+class Material {
+  tipoMaterial: String
+  unidadMedida: String
+}
+class TipoRecurso {
+  codigo: String
+  nombre: String
+}
 
-    class Equipo {
-        +string numero_serie
-        +string marca_modelo
-    }
+Item <|-- Libro
+Item <|-- Equipo
+Item <|-- Mobiliario
+Item <|-- Material
+Item "0..*" --> "1" TipoRecurso : es de tipo
 
-    class Material {
-        +string tipo_material
-        +string unidad_medida
-    }
+class Modalidad {
+  nombre: String
+  activo: Boolean
+}
+class PoliticaRol {
+  rol: RolUsuario
+  maxItemsSimultaneos: int
+  diasSancionPorDiaAtraso: int
+}
+class PoliticaServicio {
+  diasPrestamo: int
+}
 
-    class Modalidad {
-        +int id
-        +string nombre
-        +bool activo
-    }
+PoliticaRol "1" --> "1..*" PoliticaServicio : se detalla en
+PoliticaServicio "0..*" --> "1" Modalidad : bajo
+PoliticaServicio "0..*" -- "0..*" TipoRecurso : permite
 
-    class Reserva {
-        +int id
-        +date fecha_solicitud
-        +date fecha_inicio
-        +date fecha_fin
-        +int modalidad_id
-        +string estado
-    }
+class Reserva {
+  fechaSolicitud: DateTime
+  fechaInicio: Date
+  fechaFin: Date
+  rolSolicitante: RolUsuario
+  estado: EstadoReserva
+  motivoResolucion: String
+}
+class EventoReserva {
+  tipo: TipoEventoReserva
+  actor: USUARIO o SISTEMA
+  motivo: String
+  creadoEn: DateTime
+}
 
-    class Prestamo {
-        +int id
-        +date fecha_entrega
-        +date fecha_devolucion_esperada
-        +date fecha_devolucion_real
-        +string estado
-    }
+Usuario "1" --> "0..*" Reserva : solicita
+Reserva "0..*" --> "1" Item : sobre
+Reserva "0..*" --> "1" Modalidad : bajo
+Reserva "1" *-- "1..*" EventoReserva : historial
 
-    class DetallePrestamo {
-        +int id
-        +string condicion_devolucion
-    }
+class Prestamo {
+  fechaEntrega: DateTime
+  fechaDevolucionEsperada: Date
+  fechaDevolucionReal: DateTime
+  diasPlazo: int
+  /rolSolicitante: RolUsuario
+  /estado: EstadoPrestamo
+}
+class DetallePrestamo {
+  condicion: CondicionDevolucion
+  observacion: String
+}
+class AplazamientoPrestamo {
+  fechaAnterior: Date
+  fechaNueva: Date
+  aplicadoEn: DateTime
+}
 
-    class Sancion {
-        +int id
-        +string motivo
-        +date fecha_inicio
-        +date fecha_fin
-        +string estado
-        +decimal monto
-        +string resolucion
-    }
+Usuario "1" --> "0..*" Prestamo : recibe
+Reserva "0..1" -- "0..1" Prestamo : se convierte en
+Prestamo "0..*" --> "1" PoliticaServicio : aplica
+Prestamo "1" *-- "1..50" DetallePrestamo : contiene
+DetallePrestamo "0..*" --> "1" Item : presta
+Prestamo "1" *-- "0..*" AplazamientoPrestamo : registra
 
-    class PoliticaRol {
-        +string rol
-        +int max_items_simultaneos
-        +int dias_sancion_por_dia_atraso
-    }
+class DiaNoLaborable {
+  fechaInicio: Date
+  fechaFin: Date
+  tipo: TipoCierre
+  motivo: String
+  activo: Boolean
+}
+class Sancion {
+  origen: OrigenSancion
+  motivo: String
+  monto: Monto
+  fechaInicio: Date
+  fechaFin: Date
+  estado: EstadoSancion
+  resolucion: String
+}
 
-    class EventoReserva {
-        +int id
-        +string tipo_evento
-        +datetime fecha_evento
-        +string detalle
-    }
+AplazamientoPrestamo "0..*" --> "0..1" DiaNoLaborable : causado por
+Usuario "1" --> "0..*" Sancion : recibe
+Sancion "0..*" --> "1" Prestamo : originada en
+Sancion "0..1" --> "0..1" DetallePrestamo : por daño o pérdida de
 
-    PoliticaServicio "0..*" --> "1" Modalidad : aplica bajo
-    Usuario "1" --> "0..*" Reserva : realiza
-    Usuario "1" --> "0..*" Prestamo : solicita
-    Usuario "1" --> "0..*" Sancion : recibe
-    PoliticaRol "1" --> "1..*" PoliticaServicio : complementa
-    Usuario "1" --> "0..*" EventoReserva : genera
-
-    Item <|-- Libro
-    Item <|-- Equipo
-    Item <|-- Material
-
-    Reserva "0..*" --> "1" Item : sobre
-    Prestamo "1" --> "1" Modalidad : bajo
-    Prestamo "0..*" --> "1" PoliticaServicio : aplica
-    Prestamo "0..1" --> "0..1" Reserva : origina desde
-    Prestamo "1" --> "1..*" DetallePrestamo : contiene
-    DetallePrestamo "0..*" --> "1" Item : referencia
-
-    Sancion "0..*" --> "0..1" Prestamo : originada por
+note for Usuario "RN1: habilitado = activo, perfil prestatario vigente y sin sanción activa"
+note for PoliticaRol "RN7: ítems prestados + reservas activas ≤ maxItemsSimultaneos"
+note for PoliticaServicio "RN26: única por perfil y modalidad. In situ = mismo día"
+note for DetallePrestamo "RN3: un ítem en un solo préstamo activo"
+note for Reserva "RN30: desde el siguiente día laborable, hasta 90 días. RN4: expira al terminar su inicio"
+note for Sancion "RN42-RN44: atraso x factor, o manual por daño/pérdida; encadenadas"
+note for DiaNoLaborable "RN8-RN9: sin entregas ni devoluciones; los vencimientos se aplazan"
 ```
 
-### 6.3 Notas sobre el modelo
+Asociaciones del personal, omitidas del diagrama para mantenerlo legible (todas
+`Usuario 0..1 — 0..*`): confirma `Reserva`, entrega y recibe `Prestamo`, crea y
+cierra `Sancion`, registra `DiaNoLaborable`, actúa en `EventoReserva`.
 
-- **Item como jerarquía**: el dominio conserva las clases `Libro`, `Equipo`, `Material` y `Mobiliario`; SQLAlchemy las persiste en una tabla común y guarda los atributos específicos como JSON. Así el inventario sigue siendo único y extensible sin alterar el esquema para cada tipo.
-- **DetallePrestamo** existe para soportar préstamos de múltiples ítems en una sola transacción sin duplicar lógica de fechas/estado en `Prestamo`.
-- **Sancion** se vincula opcionalmente a un `Prestamo` (para las automáticas por retraso) pero puede existir sin préstamo asociado (para pérdidas o daños reportados aparte).
-- **EventoReserva** conserva cada transición con actor, fecha y detalle;
-  **AplazamientoPrestamo** conserva la fecha anterior, la nueva y el cierre que
-  originó el cambio. Préstamos y sanciones mantienen además sus propios datos de
-  creación y cierre.
-- **PoliticaRol** contiene el cupo y el factor de sanción. **PoliticaServicio**
-  representa una combinación única de rol y modalidad, con el plazo y sus tipos
-  permitidos en `politica_tipos_recurso`. Esta separación evita repetir reglas.
+### 6.3 Ciclos de vida
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> PENDIENTE : solicitar
+    PENDIENTE --> CONFIRMADA : gestor confirma
+    PENDIENTE --> RECHAZADA : gestor rechaza / otra confirmada / recurso dañado
+    PENDIENTE --> RETIRADA : titular retira
+    PENDIENTE --> EXPIRADA : termina el día de inicio
+    CONFIRMADA --> CONVERTIDA : entrega (préstamo)
+    CONFIRMADA --> CANCELADA : titular o gestor / recurso dañado
+    CONFIRMADA --> EXPIRADA : termina el día de inicio
+    RECHAZADA --> [*]
+    RETIRADA --> [*]
+    EXPIRADA --> [*]
+    CONVERTIDA --> [*]
+    CANCELADA --> [*]
+```
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> DISPONIBLE
+    DISPONIBLE --> PRESTADO : entrega
+    PRESTADO --> DISPONIBLE : devuelto bien
+    PRESTADO --> EN_MANTENIMIENTO : devuelto dañado
+    PRESTADO --> EXTRAVIADO : devuelto perdido
+    DISPONIBLE --> EN_MANTENIMIENTO
+    EN_MANTENIMIENTO --> DISPONIBLE
+    EXTRAVIADO --> DISPONIBLE : recuperado
+    DISPONIBLE --> EXTRAVIADO
+    EN_MANTENIMIENTO --> EXTRAVIADO
+    DISPONIBLE --> DADO_DE_BAJA
+    EN_MANTENIMIENTO --> DADO_DE_BAJA
+    EXTRAVIADO --> DADO_DE_BAJA
+    DADO_DE_BAJA --> [*]
+```
+
+### 6.4 Notas sobre el modelo
+
+- **Perfiles en vez de un atributo `rol`**: un usuario puede ser, por ejemplo,
+  estudiante y gestor a la vez; cada perfil guarda su propia vigencia.
+- **Item como jerarquía**: el dominio conserva las subclases; la persistencia usa
+  una tabla común con atributos específicos en JSON (RNF06).
+- **Dos niveles de política**: `PoliticaRol` (cupo, factor de sanción) es común a
+  todas las modalidades de un perfil; `PoliticaServicio` (plazo, tipos) depende
+  del par perfil–modalidad. La relación con `TipoRecurso` es N:N.
+- **Atributos derivados** (`/`): el estado del préstamo (activo, vencido, devuelto)
+  se calcula a partir de sus fechas; `habilitado` se calcula a partir de perfiles y
+  sanciones.
+- **Sanción ligada al recurso**: las sanciones nuevas siempre nacen de un
+  préstamo; las de daño o pérdida apuntan además al detalle concreto. Algunas
+  sanciones anteriores a esta regla pueden carecer de préstamo.
+- **Modalidad obligatoria en la reserva**: toda reserva se solicita bajo una
+  modalidad, que fija su política, plazo y validaciones (RN30, RN8).
+- **El historial unificado** no es un concepto persistido: se arma al vuelo desde
+  préstamos, reservas y sanciones.
 
 ---
 
