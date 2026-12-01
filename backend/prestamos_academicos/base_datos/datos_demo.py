@@ -74,6 +74,11 @@ _DOCENTES_DEMO = [
     ("Edgar Sarmiento Calisaya", "edgar.sarmiento", "DOC-004", "Tiempo parcial"),
     ("Rolando Jesus Cardenas Talavera", "rolando.cardenas", "DOC-005", "Tiempo parcial"),
 ]
+# Personal administrativo: (nombre, usuario del correo, código de empleado, cargo).
+_ADMINISTRATIVOS_DEMO = [
+    ("Raquel Arquelles", "raquel.arquelles", "ADM-001", "Secretaria de la escuela"),
+    ("Luis Ramirez", "luis.ramirez", "ADM-002", "Laboratorista"),
+]
 # Estudiantes que además atienden el inventario (practicantes de laboratorio).
 _GESTORES_DEMO = {"luis.ramos": "GES-001", "lorenzo.quispe": "GES-002"}
 
@@ -91,6 +96,10 @@ def _padron_demo():
         yield nombre, f"{usuario}@escuela.edu", {
             "DOCENTE": {"codigo_empleado": codigo, "tipo_contrato": contrato,
                         "vinculacion_vigente": True}}
+    for nombre, usuario, codigo, cargo in _ADMINISTRATIVOS_DEMO:
+        yield nombre, f"{usuario}@escuela.edu", {
+            "ADMINISTRATIVO": {"codigo_empleado": codigo, "cargo_administrativo": cargo,
+                               "vinculacion_vigente": True}}
 
 
 @cache

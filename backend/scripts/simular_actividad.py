@@ -4,8 +4,8 @@ Préstamos, devoluciones, sanciones y solicitudes ocurren hasta el 1-dic. Al cie
 exactamente 5 recursos prestados (3 en plazo y 2 vencidos al 2-dic), reservas confirmadas o
 pendientes que empiezan desde el 2-dic y sanciones vigentes (por atraso, daño y pérdida).
 
-Borra solo las acciones (reservas, préstamos, sanciones, cierres), conserva ítems y
-usuarios (el padrón de `datos_demo`), y genera la historia a través de la API real con
+Respalda la base actual y la crea de nuevo (migraciones, ítems y padrón de `datos_demo`),
+y genera la historia a través de la API real con
 un reloj simulado: cada paso pasa por las mismas validaciones que en producción.
 La semilla es fija, así que cada ejecución produce exactamente la misma historia.
 
@@ -42,7 +42,13 @@ INICIO, HOY = date(2026, 10, 1), date(2026, 12, 1)
 # Desde aquí solo hay uso en sala y reservas futuras: los préstamos a domicilio aleatorios
 # ya se devolvieron al cierre, y los únicos prestados son los 5 del guion.
 CORTE_EXTERNO = date(2026, 11, 13)
-FERIADO = date(2026, 10, 8)
+# Feriados nacionales: (día que se registra en el sistema, motivo). Los de diciembre se
+# registran con anticipación para que ninguna reserva ni plazo caiga en ellos.
+FERIADOS = {
+    date(2026, 10, 8): (date(2026, 10, 5), "Combate de Angamos"),
+    date(2026, 12, 8): (date(2026, 11, 2), "Inmaculada Concepción"),
+    date(2026, 12, 9): (date(2026, 11, 2), "Batalla de Ayacucho"),
+}
 CUPO = {"ESTUDIANTE": 3, "DOCENTE": 5}
 
 ACCIONES = ["aplazamientos_prestamo", "detalles_prestamo", "sanciones", "prestamos",
@@ -96,7 +102,7 @@ class RelojSimulado(Reloj):
 
 
 def laborable(dia):
-    return dia.weekday() < 5 and dia != FERIADO
+    return dia.weekday() < 5 and dia not in FERIADOS
 
 
 def siguiente_laborable(dia, saltos=1):
@@ -128,6 +134,8 @@ class Simulacion:
     # -- reloj y agenda --------------------------------------------------------------
     def agendar(self, dia, hora, fn, *args, **kwargs):
         instante = datetime.combine(dia, time.fromisoformat(hora), LIMA)
+        if self.reloj.instante and instante < self.reloj.instante:   # no se agenda al pasado
+            instante = self.reloj.instante
         heapq.heappush(self.cola, (instante, next(self.seq), fn, args, kwargs))
 
     def correr(self, fin):
@@ -420,14 +428,14 @@ class Simulacion:
                      {"resolucion": self.rnd.choice(CIERRES)})
         self.sancion_hasta[correo] = self.hoy
 
-    def _feriado(self):
+    def _feriado(self, feriado):
         self._llamar("post", "/api/dias-no-laborables", ADMIN, {
-            "fecha_inicio": FERIADO.isoformat(), "fecha_fin": FERIADO.isoformat(),
-            "tipo": "FERIADO", "motivo": "Combate de Angamos"})
+            "fecha_inicio": feriado.isoformat(), "fecha_fin": feriado.isoformat(),
+            "tipo": "FERIADO", "motivo": FERIADOS[feriado][1]})
         # La API reprograma lo que vencía ese día; el modelo hace lo mismo.
-        nuevo = siguiente_laborable(FERIADO)
+        nuevo = siguiente_laborable(feriado)
         for pid, (correo, limite) in list(self.activos.items()):
-            if limite == FERIADO:
+            if limite == feriado:
                 self.activos[pid] = (correo, nuevo)
                 for claims in self.ocupacion.values():
                     if f"p{pid}" in claims:
@@ -505,7 +513,7 @@ class Simulacion:
         d = lambda mes, dia: date(2026, mes, dia)  # noqa: E731
         apartados = [("LIB-CLRS", d(10, 5), d(10, 9)), ("EQ-LAP-002", d(10, 15), d(10, 15)),
                      ("EQ-RPI-001", d(10, 19), d(10, 30)), ("LIB-GOF", d(11, 4), d(11, 10)),
-                     ("LIB-OS", d(11, 12), d(11, 19)), ("EQ-META", d(11, 20), d(11, 20)),
+                     ("LIB-OS", d(11, 23), d(11, 30)), ("EQ-META", d(11, 20), d(11, 20)),
                      ("LIB-CLEAN", d(10, 1), d(10, 9)), ("EQ-ESP-001", d(11, 9), d(11, 24)),
                      ("LIB-NET", d(10, 26), d(11, 6)), ("LIB-AIMA", d(11, 12), d(12, 31))]
         for codigo, desde, hasta in apartados:    # que el azar no se los lleve
@@ -532,7 +540,7 @@ class Simulacion:
         self.agendar(d(10, 19), "10:20", prestar, LQ, "EQ-RPI-001", EXTERNA, atraso=3)
         self.agendar(d(11, 3), "10:30", reservar, LQ, "LIB-GOF", d(11, 4), d(11, 10), EXTERNA,
                      "retirar")
-        self.agendar(d(11, 11), "18:30", reservar, LQ, "LIB-OS", d(11, 12), d(11, 19), EXTERNA,
+        self.agendar(d(11, 20), "18:30", reservar, LQ, "LIB-OS", d(11, 23), d(11, 30), EXTERNA,
                      "entregar", nunca=True)
         self.agendar(d(11, 17), "08:05", reservar, LQ, "EQ-META", d(11, 20), d(11, 20), IN_SITU)
 
@@ -550,8 +558,8 @@ class Simulacion:
                      perdido=(d(11, 5), 185))
         self.agendar(d(11, 12), "15:40", prestar_a_quien_pueda, "LIB-AIMA",
                      perdido=(False, 240))
-        # Los 5 prestados al cierre. Vencidos al 2-dic: el LIB-OS de Lorenzo (vence el 19-11)
-        # y este LIB-DB. En plazo: un libro de una docente y dos préstamos de estudiantes.
+        # Los 5 prestados al cierre. Vencidos al 2-dic: el LIB-OS de Lorenzo (vence el 30-11,
+        # 2 días) y este LIB-DB (vence el 27-11, 5 días). En plazo: un libro de una docente y dos préstamos de estudiantes.
         def prestar_al_azar(codigo, correo=None, **plan):
             correo = correo or self.rnd.choice(
                 [c for c in self.estudiantes if self.habilitado(c)])
@@ -613,14 +621,10 @@ def limpiar(ruta):
     if not ruta.exists():
         return              # base nueva: create_app la crea con migraciones y padrón
     respaldo = ruta.with_name(f"{ruta.name}.bak-{datetime.now():%Y%m%d-%H%M%S}")
-    shutil.copy2(ruta, respaldo)
+    shutil.move(ruta, respaldo)
     print(f"Respaldo: {respaldo}")
-    with sqlite3.connect(ruta) as con:   # una transacción: todo o nada
-        for tabla in ACCIONES:
-            con.execute(f"DELETE FROM {tabla}")
-        con.execute("UPDATE items SET estado='DISPONIBLE' "
-                    "WHERE estado IN ('PRESTADO','EN_MANTENIMIENTO','EXTRAVIADO')")
-        con.execute("UPDATE usuarios SET tiene_sancion_activa_cache=0")
+    for extra in ("-wal", "-shm", "-journal"):   # restos de SQLite de la base anterior
+        ruta.with_name(ruta.name + extra).unlink(missing_ok=True)
 
 
 def main():
@@ -637,7 +641,8 @@ def main():
 
     s = Simulacion(app, reloj)
     s.cargar_catalogos()
-    s.agendar(date(2026, 10, 5), "11:00", s._feriado)
+    for feriado, (registro, _) in FERIADOS.items():
+        s.agendar(registro, "11:00", s._feriado, feriado)
     s.programar_guion()
     s.programar_dias()
     s.correr(datetime.combine(HOY, time(18, 30), LIMA))
@@ -661,6 +666,9 @@ def main():
             "AND fecha_devolucion_esperada < ?", (demo,)).fetchone()[0]
         total = con.execute("SELECT count(*) FROM items").fetchone()[0]
         print(f"ítems: {total} · prestados: {prestados} · vencidos al {demo}: {vencidos}")
+        feriados = {f for (f,) in con.execute(
+            "SELECT fecha_inicio FROM dias_no_laborables WHERE tipo='FERIADO' AND activo=1")}
+        assert feriados == {f.isoformat() for f in FERIADOS}, feriados
         assert (total, prestados, vencidos) == (25, 5, 2), (total, prestados, vencidos)
 
 
