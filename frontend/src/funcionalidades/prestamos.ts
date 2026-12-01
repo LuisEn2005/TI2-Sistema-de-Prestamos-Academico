@@ -6,6 +6,7 @@ import {
   type Rol, type RolPrestatario,
 } from '../compartido/contratos';
 import { leyendaCalendario, pintarCalendario } from '../compartido/calendario';
+import { botonIcono, conIcono, iconosPaginacion } from '../compartido/iconos';
 import { exigirSesion, tienePermiso } from '../compartido/sesion';
 import { $, avisar, el, fechaLegible, mensajeDe, opciones, retardo, soloFecha } from '../compartido/ui';
 
@@ -43,6 +44,9 @@ function estadoDe(p: PrestamoDTO): [string, string, string] {
 }
 
 function itemsDe(p: PrestamoDTO) {
+  // Con un solo recurso sin novedades, el título ya lo dice todo.
+  const conNovedad = p.items.some((i) => i.condicion || i.observacion);
+  if (p.items.length === 1 && !conNovedad) return null;
   return el('ul', { class: 'items-prestamo' }, ...p.items.map((i) => {
     const condicion = i.condicion ? ` · ${ETIQUETA_CONDICION[i.condicion]}` : '';
     const nota = i.observacion ? ` («${i.observacion}»)` : '';
@@ -52,27 +56,32 @@ function itemsDe(p: PrestamoDTO) {
 
 function filaDe(p: PrestamoDTO) {
   const [marcador, claseEstado, textoEstado] = estadoDe(p);
-  const partes = [
+  const quien = [
     gestiona ? p.usuario : null,
+    p.rol_solicitante ? ETIQUETA_ROL[p.rol_solicitante as Rol] : null,
     p.modalidad ?? 'Sin modalidad (préstamo anterior)',
-    p.rol_solicitante ? `como ${ETIQUETA_ROL[p.rol_solicitante as Rol].toLowerCase()}` : null,
-    p.reserva_id ? `originado por reserva #${p.reserva_id}` : null,
-    `desde ${fechaLegible(p.fecha_prestamo)}`,
-    p.fecha_limite ? `límite ${soloFecha(p.fecha_limite)}` : 'sin fecha límite',
+  ].filter(Boolean).join(' · ');
+  const cuando = [
+    `${fechaLegible(p.fecha_prestamo)} → ${p.fecha_limite ? `límite ${soloFecha(p.fecha_limite)}` : 'sin fecha límite'}`,
     p.fecha_devolucion ? `devuelto ${fechaLegible(p.fecha_devolucion)}` : null,
-  ].filter(Boolean);
+    p.reserva_id ? `reserva #${p.reserva_id}` : null,
+  ].filter(Boolean).join(' · ');
 
-  const acciones = el('div', {}, el('div', { class: `estado ${claseEstado}` }, textoEstado));
+  const acciones = el('div', { class: 'acciones' });
   if (gestiona && p.estado === 'activo') {
-    const boton = el('button', { type: 'button', class: 'pequeno secundario' }, 'Registrar devolución');
+    const boton = conIcono(el('button', { type: 'button', class: 'pequeno secundario' }, 'Registrar devolución'), 'devolver');
     boton.addEventListener('click', () => abrirDevolucion(p));
     acciones.append(boton);
   }
-  return el('li', { class: 'prestamo' },
+  const unico = p.items.length === 1 ? p.items[0] : null;
+  return el('li', { class: 'prestamo fila-lista' },
     el('span', { class: `marcador ${marcador}` }),
     el('div', {},
-      el('h3', {}, p.items.map((i) => i.nombre).join(' · ')),
-      el('div', { class: 'meta' }, partes.join(' · ')),
+      el('h3', {}, p.items.map((i) => i.nombre).join(' · '), ' ',
+        unico ? el('span', { class: 'codigo' }, unico.codigo) : null, unico ? ' ' : null,
+        el('span', { class: `estado ${claseEstado}` }, textoEstado)),
+      el('div', { class: 'meta' }, quien),
+      el('div', { class: 'meta secundaria' }, cuando),
       itemsDe(p)),
     acciones);
 }
@@ -161,7 +170,7 @@ const selRol = () => $<HTMLSelectElement>('#rol');
 
 function dibujarSeleccion() {
   $('#seleccion').replaceChildren(...seleccion.map((item) => {
-    const quitar = el('button', { type: 'button', class: 'pequeno secundario', 'aria-label': `Quitar ${item.codigo}` }, 'Quitar');
+    const quitar = botonIcono('rechazar', `Quitar ${item.codigo}`);
     quitar.addEventListener('click', () => {
       seleccion = seleccion.filter((i) => i.id !== item.id);
       dibujarSeleccion();
@@ -222,6 +231,7 @@ async function cargarUsuarios() {
   const anterior = selUsuario().value;
   const usuarios = await api.get<{ id: number; nombre: string; correo: string }[]>('/api/usuarios/prestatarios', {
     q: $<HTMLInputElement>('#buscar-usuario').value.trim(),
+    rol: $<HTMLSelectElement>('#filtro-rol').value,
   });
   if (!pedidoUsuarios.vigente(mio)) return;
   opciones(selUsuario(), usuarios.map((u) => [String(u.id), `${u.nombre} (${u.correo})`]));
@@ -282,6 +292,7 @@ async function cargar() {
 
 if (usuario) {
   $('#filtro-estado').addEventListener('change', () => { pagina = 1; void cargar(); });
+  iconosPaginacion();
   $('#anterior').addEventListener('click', () => { pagina -= 1; void cargar(); });
   $('#siguiente').addEventListener('click', () => { pagina += 1; void cargar(); });
 
@@ -292,6 +303,7 @@ if (usuario) {
     const buscarUsuarios = retardo(() => { cargarUsuarios().catch(alFallar); });
     const buscarItems = retardo(() => { cargarItems().catch(alFallar); });
     $('#buscar-usuario').addEventListener('input', buscarUsuarios);
+    $('#filtro-rol').addEventListener('change', buscarUsuarios);
     $('#buscar-item').addEventListener('input', buscarItems);
     selUsuario().addEventListener('change', () => { $('#zona-rol').hidden = true; void actualizarCondiciones(); });
     selModalidad().addEventListener('change', () => void actualizarCondiciones());
@@ -300,6 +312,9 @@ if (usuario) {
     $('#disponibilidad-leyenda').replaceChildren(leyendaCalendario());
     $('#disponibilidad-cerrar').addEventListener('click', () =>
       $<HTMLDialogElement>('#dialogo-disponibilidad').close());
+    conIcono($('#ver-disponibilidad'), 'calendario');
+    conIcono($('#agregar'), 'agregar');
+    conIcono($('#prestar'), 'entregar');
     $('#ver-disponibilidad').addEventListener('click', () => {
       mostrarDisponibilidad().catch(alFallar);
     });

@@ -148,10 +148,14 @@ export type ItemInventarioDTO = {
   id: number; codigo: string; nombre: string; categoria: string; tipo: string;
   estado_fisico: Estado; estado_fecha: EstadoFechaItem;
   solicitudes_pendientes: number; atributos: Record<string, string>;
+  /** Por qué está NO_DISPONIBLE en la fecha consultada. */
+  motivo: string | null;
   asignacion: null | {
     tipo: 'PRESTAMO' | 'RESERVA'; usuario: string;
     fecha_inicio: string; fecha_fin: string;
     prestamo_id?: number; reserva_id?: number;
+    /** Fecha real de devolución, si el préstamo ya terminó. */
+    devuelto?: string | null;
   };
 };
 export type PaginaInventarioDTO = {

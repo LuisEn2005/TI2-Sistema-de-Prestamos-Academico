@@ -5,6 +5,7 @@ import {
 } from '../compartido/contratos';
 import { exigirSesion } from '../compartido/sesion';
 import { $, avisar, el, mensajeDe } from '../compartido/ui';
+import { botonIcono, conIcono } from '../compartido/iconos';
 
 function entradaNumero(valor: number, etiqueta: string, maximo: number) {
   return el('input', {
@@ -16,7 +17,7 @@ function entradaNumero(valor: number, etiqueta: string, maximo: number) {
 function filaPolitica(p: PoliticaDTO) {
   const nombre = `${ETIQUETA_ROL[p.rol]} · ${p.modalidad}`;
   const plazo = entradaNumero(p.dias_prestamo, `Días de préstamo de ${nombre}`, 365);
-  const guardar = el('button', { type: 'button', class: 'pequeno' }, 'Guardar');
+  const guardar = conIcono(el('button', { type: 'button', class: 'pequeno secundario' }, 'Guardar'), 'confirmar');
   const inSitu = p.modalidad.startsWith('In situ');
   plazo.disabled = inSitu;
   guardar.disabled = inSitu;
@@ -39,7 +40,7 @@ function filaPoliticaRol(p: PoliticaRolDTO) {
   const cupo = entradaNumero(p.max_items_simultaneos, `Cupo de ${nombre}`, 50);
   const sancion = entradaNumero(
     p.dias_sancion_por_dia_atraso, `Sanción por atraso de ${nombre}`, 30);
-  const guardar = el('button', { type: 'button', class: 'pequeno' }, 'Guardar');
+  const guardar = conIcono(el('button', { type: 'button', class: 'pequeno secundario' }, 'Guardar'), 'confirmar');
   guardar.setAttribute('aria-label', `Guardar reglas de ${nombre}`);
   guardar.addEventListener('click', async () => {
     try {
@@ -57,7 +58,7 @@ function filaPoliticaRol(p: PoliticaRolDTO) {
 function filaModalidad(m: ModalidadDTO) {
   const activa = el('input', { type: 'checkbox', 'aria-label': `Activar ${m.nombre}` });
   activa.checked = m.activo;
-  const guardar = el('button', { type: 'button', class: 'pequeno' }, 'Guardar');
+  const guardar = conIcono(el('button', { type: 'button', class: 'pequeno secundario' }, 'Guardar'), 'confirmar');
   guardar.setAttribute('aria-label', `Guardar modalidad ${m.nombre}`);
   guardar.addEventListener('click', async () => {
     try {
@@ -89,7 +90,7 @@ function editarCierre(c: DiaNoLaborableDTO) {
 }
 
 function filaCierre(c: DiaNoLaborableDTO) {
-  const editar = el('button', { type: 'button', class: 'pequeno secundario' }, 'Editar');
+  const editar = botonIcono('editar', `Editar el cierre del ${c.fecha_inicio}`);
   editar.addEventListener('click', () => editarCierre(c));
   const alternar = el('button', { type: 'button', class: 'pequeno secundario' },
     c.activo ? 'Desactivar' : 'Activar');

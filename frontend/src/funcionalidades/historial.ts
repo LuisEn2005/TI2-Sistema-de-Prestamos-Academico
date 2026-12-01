@@ -6,6 +6,7 @@ import {
 } from '../compartido/contratos';
 import { exigirSesion, tienePermiso } from '../compartido/sesion';
 import { $, avisar, el, mensajeDe, opciones, soloFecha } from '../compartido/ui';
+import { conIcono, iconosPaginacion } from '../compartido/iconos';
 
 const LIMITE = 20;
 const usuario = await exigirSesion();
@@ -169,6 +170,9 @@ if (usuario) {
   for (const id of ['#estado', '#item', '#usuario']) {
     document.querySelector(id)?.addEventListener('change', () => { pagina = 1; void cargar(); });
   }
+  iconosPaginacion();
+  conIcono($('#actualizar'), 'filtrar');
+  conIcono($('#rep-descargar'), 'descargar');
   $('#actualizar').addEventListener('click', () => { pagina = 1; void cargar(); });
   $('#anterior').addEventListener('click', () => { pagina -= 1; void cargar(); });
   $('#siguiente').addEventListener('click', () => { pagina += 1; void cargar(); });

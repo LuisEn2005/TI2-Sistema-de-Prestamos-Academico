@@ -108,7 +108,7 @@ test('el administrador registra usuario, recurso, entrega y devolución', async 
   await page.getByLabel('Código de estudiante').fill(`EST-E2E-${marca}`);
   await page.getByRole('button', { name: 'Guardar usuario' }).click();
   await expect(page.locator('#mensaje')).toContainText('Usuario registrado.');
-  await expect(page.getByRole('cell', { name: new RegExp(nombreUsuario) })).toBeVisible();
+  await expect(page.getByRole('cell', { name: new RegExp(`^${nombreUsuario}`) })).toBeVisible();
 
   // El inventario y las entregas viven en el espacio de Inventario.
   await seleccionarEspacio(page, 'INVENTARIO');
@@ -129,7 +129,7 @@ test('el administrador registra usuario, recurso, entrega y devolución', async 
   });
   await page.getByLabel('Buscar').fill(codigoItem);
   await respuestaBusqueda;
-  await expect(page.getByRole('cell', { name: codigoItem })).toBeVisible();
+  await expect(page.locator('#filas > li').filter({ hasText: codigoItem })).toBeVisible();
 
   await page.goto('/prestamos');
   await page.getByLabel('Usuario habilitado').selectOption({
@@ -243,12 +243,13 @@ test('el estudiante reserva y el administrador convierte la reserva en préstamo
   const gestion = page.locator('#lista > li.prestamo').filter({ hasText: 'LIB-CLEAN' });
   await gestion.getByRole('button', { name: 'Confirmar' }).click();
   await expect(gestion).toContainText('Confirmada');
-  const entregar = gestion.getByRole('button', { name: 'Entregar y crear préstamo' });
-  await expect(entregar).toBeDisabled();
+  // Antes del día de inicio no se ofrece la entrega, solo se indica la fecha.
+  await expect(gestion.getByRole('button', { name: 'Entregar' })).toHaveCount(0);
+  await expect(gestion).toContainText('Entrega el');
   await page.request.post('/api/pruebas/avanzar-dia');
   await page.reload();
   const confirmada = page.locator('#lista > li.prestamo').filter({ hasText: 'LIB-CLEAN' });
-  await confirmada.getByRole('button', { name: 'Entregar y crear préstamo' }).click();
+  await confirmada.getByRole('button', { name: 'Entregar' }).click();
   await expect(page.locator('#mensaje')).toContainText('Reserva convertida en préstamo');
   await page.getByLabel('Mostrar').selectOption('HISTORIAL');
   await expect(page.locator('#lista > li.prestamo').filter({ hasText: 'LIB-CLEAN' }))
@@ -288,13 +289,13 @@ test('el administrador configura una política y gestiona una sanción', async (
   await page.getByLabel('Duración (días)').fill('1');
   await page.getByRole('button', { name: 'Registrar' }).click();
   await expect(page.locator('#mensaje')).toContainText('Sanción registrada');
-  const sancion = page.getByRole('row').filter({ hasText: 'Daño de prueba E2E' });
+  const sancion = page.locator('#filas > li').filter({ hasText: 'Daño de prueba E2E' });
   await expect(sancion).toContainText('Activa');
 
   // El cierre de la sanción pertenece a Administración.
   await seleccionarEspacio(page, 'ADMINISTRACION');
   await page.goto('/sanciones');
-  const porCerrar = page.getByRole('row').filter({ hasText: 'Daño de prueba E2E' });
+  const porCerrar = page.locator('#filas > li').filter({ hasText: 'Daño de prueba E2E' });
   page.once('dialog', (dialogo) => dialogo.accept('Prueba finalizada'));
   await porCerrar.getByRole('button', { name: 'Cerrar' }).click();
   await expect(page.locator('#mensaje')).toContainText('Sanción cerrada');

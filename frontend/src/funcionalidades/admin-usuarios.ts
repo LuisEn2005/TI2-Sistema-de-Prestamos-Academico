@@ -2,6 +2,7 @@ import { api } from '../compartido/api';
 import { ETIQUETA_ROL, type PerfilDTO, type Rol, type UsuarioDTO } from '../compartido/contratos';
 import { exigirSesion } from '../compartido/sesion';
 import { $, avisar, el, mensajeDe, opciones, retardo } from '../compartido/ui';
+import { botonIcono, conIcono } from '../compartido/iconos';
 
 type CampoPerfil = { clave: string; etiqueta: string; tipo?: 'checkbox' | 'date' };
 const CAMPOS: Record<Rol, CampoPerfil[]> = {
@@ -86,7 +87,7 @@ function abrirFormulario(usuario: UsuarioDTO | null) {
 }
 
 function fila(u: UsuarioDTO) {
-  const editar = el('button', { type: 'button', class: 'pequeno secundario' }, 'Editar');
+  const editar = botonIcono('editar', `Editar a ${u.nombre}`);
   editar.addEventListener('click', () => abrirFormulario(u));
   const situacion = !u.activo ? 'Cuenta desactivada' : u.habilitado ? 'Habilitado' : (u.motivo_no_habilitado ?? 'No habilitado');
   return el('tr', {},
@@ -94,6 +95,27 @@ function fila(u: UsuarioDTO) {
     el('td', {}, ...u.roles.map((r) => el('span', { class: 'etiqueta-rol' }, ETIQUETA_ROL[r]))),
     el('td', {}, el('span', { class: `estado ${u.activo && u.habilitado ? 'ok' : 'aviso'}` }, situacion)),
     el('td', {}, editar));
+}
+
+/** Conteo de la lista filtrada: total y cómo se reparte por situación. */
+function pintarResumen(usuarios: UsuarioDTO[]) {
+  const n = (k: number, uno: string, varios: string) => `${k} ${k === 1 ? uno : varios}`;
+  const desactivados = usuarios.filter((u) => !u.activo).length;
+  const habilitados = usuarios.filter((u) => u.activo && u.habilitado).length;
+  const noHabilitados = usuarios.length - desactivados - habilitados;
+  const rol = $<HTMLSelectElement>('#rol');
+  const filtro = [rol.value ? rol.selectedOptions[0].text : null,
+    $<HTMLInputElement>('#q').value.trim() ? `«${$<HTMLInputElement>('#q').value.trim()}»` : null]
+    .filter(Boolean).join(' · ');
+  $('#resumen').replaceChildren(...[
+    el('strong', { class: 'resumen-total' }, String(usuarios.length)),
+    el('span', {}, usuarios.length === 1 ? 'usuario registrado' : 'usuarios registrados'),
+    filtro ? el('span', { class: 'meta' }, `con el filtro ${filtro}`) : null,
+    el('span', { class: 'resumen-separador' }),
+    el('span', { class: 'estado ok' }, n(habilitados, 'habilitado', 'habilitados')),
+    noHabilitados ? el('span', { class: 'estado aviso' }, n(noHabilitados, 'no habilitado', 'no habilitados')) : null,
+    desactivados ? el('span', { class: 'estado malo' }, n(desactivados, 'desactivado', 'desactivados')) : null,
+  ].filter((nodo) => nodo !== null));
 }
 
 async function cargar() {
@@ -104,6 +126,7 @@ async function cargar() {
     const cuerpo = $('#filas');
     cuerpo.replaceChildren(...usuarios.map(fila));
     if (usuarios.length === 0) cuerpo.append(el('tr', {}, el('td', { colspan: '4', class: 'vacio' }, 'No hay usuarios con estos filtros.')));
+    pintarResumen(usuarios);
   } catch (error) {
     avisar(mensajeDe(error), true);
   }
@@ -115,6 +138,7 @@ if (sesion) {
   opciones($('#rol'), ROLES.map((r) => [r, ETIQUETA_ROL[r]]), 'Todos');
   $('#q').addEventListener('input', retardo(cargar));
   $('#rol').addEventListener('change', cargar);
+  conIcono($('#nuevo'), 'agregar');
   $('#nuevo').addEventListener('click', () => abrirFormulario(null));
   $('#cancelar').addEventListener('click', () => dialogo.close());
 

@@ -4,6 +4,7 @@ import {
   type PaginaItemsDTO, type TipoDTO,
 } from '../compartido/contratos';
 import { leyendaCalendario, pintarCalendario } from '../compartido/calendario';
+import { conIcono, iconosPaginacion } from '../compartido/iconos';
 import { usuarioActual } from '../compartido/sesion';
 import { $, avisar, el, mensajeDe, opciones, retardo } from '../compartido/ui';
 
@@ -45,7 +46,7 @@ function abrirDetalle(item: ItemDTO) {
   const cerrar = el('button', { type: 'button', class: 'secundario' }, 'Cerrar');
   cerrar.addEventListener('click', () => dialogo.close());
   const mes = el('input', { type: 'month', value: mesActual(), 'aria-label': 'Mes de disponibilidad' });
-  const consultar = el('button', { type: 'button', class: 'secundario' }, 'Ver disponibilidad');
+  const consultar = conIcono(el('button', { type: 'button', class: 'secundario' }, 'Ver disponibilidad'), 'calendario');
   const calendario = el('div', { class: 'calendario', 'aria-label': 'Disponibilidad del recurso' });
   consultar.addEventListener('click', async () => {
     try { await pintarCalendario(item.id, mes.value, calendario); }
@@ -122,6 +123,7 @@ const reiniciar = () => { pagina = 1; buscar(); };
 campoQ.addEventListener('input', retardo(reiniciar));
 for (const campo of [campoTipo, campoCategoria, campoEstado]) campo.addEventListener('change', reiniciar);
 $('#filtros').addEventListener('submit', (e) => { e.preventDefault(); reiniciar(); });
+iconosPaginacion();
 $('#anterior').addEventListener('click', () => { pagina -= 1; buscar(); });
 $('#siguiente').addEventListener('click', () => { pagina += 1; buscar(); });
 // El enlace «Acceder al sistema» solo aplica sin sesión activa.

@@ -10,19 +10,18 @@ import Base from '../layouts/Base.astro';
 
   <section id="registro" class="seccion-operativa" hidden>
     <h2>Registrar sanción manual</h2>
+    <!-- Rejilla de 4 columnas: quién y qué arriba, cuánto y por qué abajo. -->
     <form id="formulario" class="formulario-sancion">
-      <div class="dos-columnas">
-        <div><label for="usuario">Usuario</label><select id="usuario" required></select></div>
-        <div><label for="recurso">Recurso dañado o perdido</label><select id="recurso" required></select></div>
+      <div class="campo-ancho"><label for="usuario">Usuario</label><select id="usuario" required></select></div>
+      <div class="campo-ancho"><label for="recurso">Recurso dañado o perdido</label><select id="recurso" required></select></div>
+      <p id="resumen-recurso" class="resumen-recurso pequeno fila-completa" hidden></p>
+      <div><label for="dias">Duración (días)</label><input id="dias" type="number" min="1" max="365" /></div>
+      <div><label for="monto">Monto (S/)</label><input id="monto" type="number" min="0.01" max="99999999.99" step="0.01" /></div>
+      <div class="campo-ancho"><label for="motivo">Motivo</label><input id="motivo" maxlength="300" required placeholder="Describa qué ocurrió" /></div>
+      <div class="pie-formulario fila-completa">
+        <p class="tenue pequeno">Indique al menos una duración o un monto.</p>
+        <button type="submit">Registrar sanción</button>
       </div>
-      <p id="resumen-recurso" class="resumen-recurso pequeno" hidden></p>
-      <div class="dos-columnas">
-        <div><label for="dias">Duración (días)</label><input id="dias" type="number" min="1" max="365" /></div>
-        <div><label for="monto">Monto (S/)</label><input id="monto" type="number" min="0.01" max="99999999.99" step="0.01" /></div>
-      </div>
-      <p class="tenue pequeno">Indique al menos una duración o un monto.</p>
-      <div><label for="motivo">Motivo</label><input id="motivo" maxlength="300" required placeholder="Describa qué ocurrió" /></div>
-      <button type="submit">Registrar sanción</button>
     </form>
   </section>
 
@@ -32,9 +31,6 @@ import Base from '../layouts/Base.astro';
       <option value="CERRADA">Cerradas</option>
     </select></div>
   </div>
-  <div class="tabla-envoltura"><table>
-    <thead><tr><th>Usuario</th><th>Origen</th><th>Detalle</th><th>Vigencia</th><th>Estado</th><th id="col-acciones" hidden>Acciones</th></tr></thead>
-    <tbody id="filas"></tbody>
-  </table></div>
+  <ul id="filas" class="indice"></ul>
   <script>import '../funcionalidades/sanciones.ts';</script>
 </Base>

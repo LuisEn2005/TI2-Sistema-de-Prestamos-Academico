@@ -9,6 +9,7 @@ import Base from '../layouts/Base.astro';
     <h2>Registrar entrega</h2>
     <form id="formulario">
       <div class="barra">
+        <div><label for="filtro-rol">Tipo de usuario</label><select id="filtro-rol"><option value="">Todos</option><option value="ESTUDIANTE">Estudiantes</option><option value="DOCENTE">Docentes</option><option value="ADMINISTRATIVO">Administrativos</option></select></div>
         <div><label for="buscar-usuario">Buscar usuario</label><input id="buscar-usuario" type="search" maxlength="120" placeholder="Nombre o correo" /></div>
         <div><label for="usuario">Usuario habilitado</label><select id="usuario" required></select></div>
         <div id="zona-rol" hidden><label for="rol">Prestar como</label><select id="rol"></select></div>

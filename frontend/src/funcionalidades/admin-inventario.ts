@@ -4,7 +4,8 @@ import {
   type ItemInventarioDTO, type PaginaInventarioDTO, type TipoDTO,
 } from '../compartido/contratos';
 import { exigirSesion } from '../compartido/sesion';
-import { $, avisar, el, mensajeDe, opciones, retardo } from '../compartido/ui';
+import { $, avisar, el, mensajeDe, opciones, retardo, soloFecha } from '../compartido/ui';
+import { botonIcono, conIcono, iconosPaginacion } from '../compartido/iconos';
 
 const LIMITE = 15;
 const MANUALES: Estado[] = ['DISPONIBLE', 'EN_MANTENIMIENTO', 'EXTRAVIADO', 'DADO_DE_BAJA'];
@@ -41,6 +42,8 @@ function abrirFormulario(item: ItemDTO | null) {
   dialogo.showModal();
 }
 
+const CLASE_FECHA = { DISPONIBLE: 'ok', RESERVADO: 'aviso', PRESTADO: 'aviso', NO_DISPONIBLE: 'malo' };
+
 const ETIQUETA_FECHA = {
   DISPONIBLE: 'Disponible', RESERVADO: 'Reservado', PRESTADO: 'Prestado',
   NO_DISPONIBLE: 'No disponible',
@@ -53,7 +56,7 @@ function itemFisico(item: ItemInventarioDTO): ItemDTO {
 
 function filaDe(item: ItemInventarioDTO) {
   const fisico = itemFisico(item);
-  const editar = el('button', { type: 'button', class: 'pequeno secundario' }, 'Editar');
+  const editar = botonIcono('editar', `Editar ${item.codigo}`);
   editar.addEventListener('click', () => abrirFormulario(fisico));
 
   const bloqueado = item.estado_fisico === 'PRESTADO';
@@ -73,21 +76,31 @@ function filaDe(item: ItemInventarioDTO) {
     await cargar();
   });
 
-  const asignacion = item.asignacion
-    ? `${item.asignacion.usuario} · ${item.asignacion.fecha_inicio} al ${item.asignacion.fecha_fin}`
-    : '—';
-  const pendientes = item.solicitudes_pendientes
-    ? el('a', { href: '/reservas' }, `${item.solicitudes_pendientes} pendiente${item.solicitudes_pendientes === 1 ? '' : 's'}`)
-    : el('span', {}, '0');
-  return el('tr', {},
-    el('td', {}, el('span', { class: 'codigo' }, item.codigo)),
-    el('td', {}, item.nombre),
-    el('td', {}, tipos.find((t) => t.tipo === item.tipo)?.etiqueta ?? item.tipo),
-    el('td', {}, ETIQUETA_FECHA[item.estado_fecha]),
-    el('td', {}, asignacion),
-    el('td', {}, pendientes),
-    el('td', {}, selector),
-    el('td', {}, el('div', { class: 'acciones' }, editar)));
+  // Una sola línea dice quién lo tiene en la fecha, o por qué no está disponible.
+  const a = item.asignacion;
+  const situacion = a
+    ? `${a.tipo === 'PRESTAMO' ? 'Prestado a' : 'Reservado por'} ${a.usuario} · `
+      + `${soloFecha(a.fecha_inicio)} → ${soloFecha(a.fecha_fin)}`
+      + (a.devuelto ? ` · devuelto el ${soloFecha(a.devuelto)}` : '')
+    : item.motivo;
+  const n = item.solicitudes_pendientes;
+  const pendientes = n
+    ? el('a', { href: '/reservas', class: 'pendientes' },
+      `${n} solicitud${n === 1 ? '' : 'es'} de reserva por atender`)
+    : null;
+  const tipo = tipos.find((t) => t.tipo === item.tipo)?.etiqueta ?? item.tipo;
+  return el('li', { class: 'prestamo fila-lista' },
+    el('span', { class: 'marcador' }),
+    el('div', {},
+      el('h3', {}, item.nombre, ' ', el('span', { class: 'codigo' }, item.codigo), ' ',
+        el('span', { class: `estado ${CLASE_FECHA[item.estado_fecha]}` }, ETIQUETA_FECHA[item.estado_fecha])),
+      el('div', { class: 'meta' }, [tipo, item.categoria].filter(Boolean).join(' · ')),
+      situacion || pendientes
+        ? el('div', { class: 'meta secundaria' }, situacion ?? null, situacion && pendientes ? ' · ' : null, pendientes)
+        : null),
+    el('div', { class: 'acciones' },
+      el('label', { class: 'estado-fisico' }, el('span', {}, 'Estado físico'), selector),
+      el('div', { class: 'acciones-secundarias' }, editar)));
 }
 
 async function cargar() {
@@ -103,7 +116,7 @@ async function cargar() {
     const cuerpo = $('#filas');
     cuerpo.replaceChildren(...datos.items.map(filaDe));
     if (datos.items.length === 0) {
-      cuerpo.append(el('tr', {}, el('td', { colspan: '8', class: 'vacio' }, 'No hay recursos con estos filtros.')));
+      cuerpo.append(el('li', { class: 'vacio' }, el('span'), 'No hay recursos con estos filtros.'));
     }
     const paginas = Math.max(1, Math.ceil(datos.total / datos.limite));
     $('#pagina').textContent = `Página ${datos.pagina} de ${paginas} · ${datos.total} recursos`;
@@ -136,6 +149,8 @@ if (usuario) {
     $('#tipo').addEventListener('change', reiniciar);
     $('#estado').addEventListener('change', reiniciar);
     $('#fecha').addEventListener('change', reiniciar);
+    iconosPaginacion();
+    conIcono($('#nuevo'), 'agregar');
     $('#anterior').addEventListener('click', () => { pagina -= 1; cargar(); });
     $('#siguiente').addEventListener('click', () => { pagina += 1; cargar(); });
     $('#nuevo').addEventListener('click', () => abrirFormulario(null));

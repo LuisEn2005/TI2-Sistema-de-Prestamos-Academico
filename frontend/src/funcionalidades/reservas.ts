@@ -1,10 +1,12 @@
 import { api } from '../compartido/api';
 import {
-  ETIQUETA_RESERVA, ETIQUETA_ROL, type CalendarioItemDTO, type ItemDTO,
+  ETIQUETA_RESERVA, ETIQUETA_ROL, type ItemDTO,
   type DetalleReservaDTO, type FechaSistemaDTO, type ModalidadDTO, type PaginaItemsDTO,
   type PaginaReservasDTO, type PoliticaDTO,
   type ReservaDTO, type RolPrestatario, type SolicitudCalendarioDTO,
 } from '../compartido/contratos';
+import { pintarCalendario } from '../compartido/calendario';
+import { botonIcono, conIcono, iconosPaginacion } from '../compartido/iconos';
 import { exigirSesion, tienePermiso } from '../compartido/sesion';
 import { $, avisar, el, fechaLegible, mensajeDe, opciones, retardo, soloFecha } from '../compartido/ui';
 
@@ -86,8 +88,10 @@ async function rechazar(id: number) {
 
 function accionesDe(reserva: ReservaDTO) {
   const acciones = el('div', { class: 'acciones' });
+  // Acciones secundarias (solo icono) al final, separadas de la principal.
+  const secundarias = el('div', { class: 'acciones-secundarias' });
   if (reserva.estado === 'PENDIENTE' && reserva.usuario_id === usuario?.id) {
-    const retirar = el('button', { type: 'button', class: 'pequeno secundario' }, 'Retirar solicitud');
+    const retirar = conIcono(el('button', { type: 'button', class: 'pequeno secundario' }, 'Retirar solicitud'), 'retirar');
     retirar.addEventListener('click', async () => {
       const motivo = window.prompt('Motivo del retiro (opcional):', '') ?? '';
       try {
@@ -99,7 +103,7 @@ function accionesDe(reserva: ReservaDTO) {
     acciones.append(retirar);
   }
   if (reserva.estado === 'CONFIRMADA' && (gestiona || reserva.usuario_id === usuario?.id)) {
-    const cancelar = el('button', { type: 'button', class: 'pequeno secundario' }, 'Cancelar');
+    const cancelar = botonIcono('cancelar', 'Cancelar reserva');
     cancelar.addEventListener('click', async () => {
       const motivo = window.prompt(
         gestiona ? 'Motivo obligatorio de la cancelación:' : 'Motivo de la cancelación (opcional):',
@@ -111,13 +115,13 @@ function accionesDe(reserva: ReservaDTO) {
         await cargar();
       } catch (error) { avisar(mensajeDe(error), true); }
     });
-    acciones.append(cancelar);
+    secundarias.append(cancelar);
   }
   if (gestiona && reserva.estado === 'PENDIENTE') {
-    const confirmarBoton = el('button', { type: 'button', class: 'pequeno' }, 'Confirmar');
+    const confirmarBoton = conIcono(el('button', { type: 'button', class: 'pequeno' }, 'Confirmar'), 'confirmar');
     confirmarBoton.addEventListener('click', () => confirmar(reserva.id).catch(
       (error) => avisar(mensajeDe(error), true)));
-    const rechazarBoton = el('button', { type: 'button', class: 'pequeno secundario' }, 'Rechazar');
+    const rechazarBoton = conIcono(el('button', { type: 'button', class: 'pequeno secundario' }, 'Rechazar'), 'rechazar');
     rechazarBoton.addEventListener('click', () => rechazar(reserva.id).catch(
       (error) => avisar(mensajeDe(error), true)));
     acciones.append(confirmarBoton, rechazarBoton);
@@ -127,9 +131,7 @@ function accionesDe(reserva: ReservaDTO) {
       type: 'date', value: reserva.fecha_fin, min: reserva.fecha_inicio,
       max: reserva.fecha_fin, 'aria-label': `Fecha final para ${reserva.codigo}`,
     });
-    const convertir = el('button', { type: 'button', class: 'pequeno' }, 'Entregar y crear préstamo');
-    convertir.disabled = hoySistema !== reserva.fecha_inicio;
-    if (convertir.disabled) convertir.title = `Disponible para entregar el ${soloFecha(reserva.fecha_inicio)}.`;
+    const convertir = conIcono(el('button', { type: 'button', class: 'pequeno' }, 'Entregar'), 'entregar');
     convertir.addEventListener('click', async () => {
       try {
         const prestamo = await api.post<{ fecha_limite: string }>(
@@ -140,9 +142,11 @@ function accionesDe(reserva: ReservaDTO) {
         await cargar();
       } catch (error) { avisar(mensajeDe(error), true); }
     });
-    acciones.append(fin, convertir);
+    // Fecha y botón solo el día de la entrega; antes basta con avisar cuándo será.
+    if (hoySistema === reserva.fecha_inicio) acciones.append(fin, convertir);
+    else acciones.append(el('span', { class: 'meta' }, `Entrega el ${soloFecha(reserva.fecha_inicio)}`));
   }
-  const historial = el('button', { type: 'button', class: 'pequeno secundario' }, 'Ver historial');
+  const historial = botonIcono('historial', 'Ver historial');
   historial.addEventListener('click', async () => {
     try {
       const detalle = await api.get<DetalleReservaDTO>(`/api/reservas/${reserva.id}`);
@@ -156,27 +160,27 @@ function accionesDe(reserva: ReservaDTO) {
       window.alert(lineas.join('\n') || 'No hay eventos registrados.');
     } catch (error) { avisar(mensajeDe(error), true); }
   });
-  acciones.append(historial);
+  secundarias.append(historial);
+  acciones.append(secundarias);
   return acciones;
 }
 
 function filaDe(reserva: ReservaDTO) {
   const clase = reserva.estado === 'CONFIRMADA' || reserva.estado === 'CONVERTIDA'
     ? 'ok' : reserva.estado === 'PENDIENTE' ? 'aviso' : 'malo';
-  const detalle = [
-    gestiona ? reserva.usuario : null,
-    ETIQUETA_ROL[reserva.rol_solicitante], reserva.modalidad,
-    `${soloFecha(reserva.fecha_inicio)} al ${soloFecha(reserva.fecha_fin)}`,
-    `solicitada ${fechaLegible(reserva.fecha_solicitud)}`,
-    reserva.motivo_resolucion,
-  ].filter(Boolean).join(' · ');
-  return el('li', { class: 'prestamo' },
+  const quien = [gestiona ? reserva.usuario : null, ETIQUETA_ROL[reserva.rol_solicitante],
+    reserva.modalidad].filter(Boolean).join(' · ');
+  const cuando = [`${soloFecha(reserva.fecha_inicio)} → ${soloFecha(reserva.fecha_fin)}`,
+    `solicitada ${fechaLegible(reserva.fecha_solicitud)}`, reserva.motivo_resolucion]
+    .filter(Boolean).join(' · ');
+  return el('li', { class: 'prestamo fila-lista' },
     el('span', { class: `marcador ${clase}` }),
-    el('div', {}, el('h3', {}, reserva.item, ' ',
-      el('span', { class: 'codigo' }, reserva.codigo)),
-    el('div', { class: 'meta' }, detalle)),
-    el('div', {}, el('div', { class: `estado ${clase}` }, ETIQUETA_RESERVA[reserva.estado]),
-      accionesDe(reserva)));
+    el('div', {},
+      el('h3', {}, reserva.item, ' ', el('span', { class: 'codigo' }, reserva.codigo), ' ',
+        el('span', { class: `estado ${clase}` }, ETIQUETA_RESERVA[reserva.estado])),
+      el('div', { class: 'meta' }, quien),
+      el('div', { class: 'meta secundaria' }, cuando)),
+    accionesDe(reserva));
 }
 
 async function cargarLista() {
@@ -203,24 +207,6 @@ function limitesMes() {
   return { inicio, fin: `${a}-${String(m).padStart(2, '0')}-${ultimo}` };
 }
 
-function dibujarCalendario(datos: CalendarioItemDTO) {
-  const zona = $('#calendario');
-  const cabeceras = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
-    .map((dia) => el('div', { class: 'cal-cabecera' }, dia));
-  const primerDia = new Date(`${datos.dias[0].fecha}T12:00:00`).getDay();
-  const blancos = Array.from({ length: (primerDia + 6) % 7 }, () =>
-    el('div', { class: 'cal-vacio' }));
-  const dias = datos.dias.map((dia) => {
-    const clase = dia.estado.toLowerCase().replace('_', '-');
-    const etiqueta = dia.estado === 'NO_DISPONIBLE' ? 'No disponible'
-      : dia.estado === 'RESERVADO' ? 'Reservado' : 'Disponible';
-    return el('div', { class: `cal-${clase}`, title: etiqueta },
-      el('strong', {}, String(Number(dia.fecha.slice(-2)))),
-      el('span', { class: 'pequeno' }, etiqueta));
-  });
-  zona.replaceChildren(...cabeceras, ...blancos, ...dias);
-}
-
 function dibujarSolicitudes(solicitudes: SolicitudCalendarioDTO[]) {
   const zona = $('#solicitudes');
   if (!solicitudes.length) {
@@ -231,10 +217,10 @@ function dibujarSolicitudes(solicitudes: SolicitudCalendarioDTO[]) {
     el('thead', {}, el('tr', {}, ...['Usuario', 'Perfil', 'Rango', 'Registrada', 'Acciones']
       .map((texto) => el('th', {}, texto)))),
     el('tbody', {}, ...solicitudes.map((s) => {
-      const aceptar = el('button', { type: 'button', class: 'pequeno' }, 'Confirmar');
+      const aceptar = conIcono(el('button', { type: 'button', class: 'pequeno' }, 'Confirmar'), 'confirmar');
       aceptar.addEventListener('click', () => confirmar(s.id).catch(
         (error) => avisar(mensajeDe(error), true)));
-      const negar = el('button', { type: 'button', class: 'pequeno secundario' }, 'Rechazar');
+      const negar = conIcono(el('button', { type: 'button', class: 'pequeno secundario' }, 'Rechazar'), 'rechazar');
       negar.addEventListener('click', () => rechazar(s.id).catch(
         (error) => avisar(mensajeDe(error), true)));
       return el('tr', {}, el('td', {}, s.usuario), el('td', {}, ETIQUETA_ROL[s.rol_solicitante]),
@@ -249,10 +235,7 @@ async function cargarCalendario() {
   const itemId = Number($<HTMLSelectElement>('#cal-item').value);
   if (!itemId || !$<HTMLInputElement>('#cal-mes').value) return;
   const { inicio, fin } = limitesMes();
-  const datos = await api.get<CalendarioItemDTO>(`/api/items/${itemId}/calendario`, {
-    desde: inicio, hasta: fin,
-  });
-  dibujarCalendario(datos);
+  await pintarCalendario(itemId, $<HTMLInputElement>('#cal-mes').value, $('#calendario'));
   if (gestiona) {
     const solicitudes = await api.get<SolicitudCalendarioDTO[]>('/api/reservas/calendario', {
       item_id: itemId, desde: inicio, hasta: fin,
@@ -313,6 +296,9 @@ if (usuario) {
     });
   }
   $('#estado').addEventListener('change', () => { pagina = 1; void cargarLista(); });
+  iconosPaginacion();
+  conIcono($('#actualizar-calendario'), 'actualizar');
+  conIcono($('#reservar'), 'reservar');
   $('#anterior').addEventListener('click', () => { pagina -= 1; void cargarLista(); });
   $('#siguiente').addEventListener('click', () => { pagina += 1; void cargarLista(); });
   $('#actualizar-calendario').addEventListener('click', () => void cargarCalendario());

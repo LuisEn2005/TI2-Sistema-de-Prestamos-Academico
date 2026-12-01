@@ -15,10 +15,7 @@ import Base from '../../layouts/Base.astro';
     <div><label for="fecha">Fecha consultada</label><input id="fecha" type="date" /></div>
   </div>
 
-  <div class="tabla-envoltura"><table>
-    <thead><tr><th>Código</th><th>Nombre</th><th>Tipo</th><th>Estado en fecha</th><th>Asignación</th><th>Solicitudes</th><th>Estado físico</th><th>Acciones</th></tr></thead>
-    <tbody id="filas"></tbody>
-  </table></div>
+  <ul id="filas" class="indice"></ul>
   <div class="paginacion">
     <button id="anterior" type="button" class="secundario">Anterior</button>
     <span id="pagina" class="tenue pequeno"></span>

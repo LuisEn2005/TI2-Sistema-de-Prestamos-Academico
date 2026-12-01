@@ -1,5 +1,6 @@
 import { api } from '../compartido/api';
 import type { RecursoSancionableDTO, SancionDTO, UsuarioDTO } from '../compartido/contratos';
+import { conIcono } from '../compartido/iconos';
 import { exigirSesion, tienePermiso } from '../compartido/sesion';
 import { $, avisar, el, mensajeDe, opciones, soloFecha } from '../compartido/ui';
 
@@ -11,8 +12,8 @@ const origen = (valor: SancionDTO['origen']) => ({
 
 function fila(s: SancionDTO) {
   const acciones = el('div', { class: 'acciones' });
-  if (s.estado === 'ACTIVA') {
-    const cerrar = el('button', { type: 'button', class: 'pequeno secundario' }, 'Cerrar');
+  if (puedeCerrar && s.estado === 'ACTIVA') {
+    const cerrar = conIcono(el('button', { type: 'button', class: 'pequeno secundario', title: 'Cerrar la sanción' }, 'Cerrar'), 'resolver');
     cerrar.addEventListener('click', async () => {
       const resolucion = window.prompt('Indique cómo se resolvió la sanción:');
       if (!resolucion?.trim()) return;
@@ -25,16 +26,23 @@ function fila(s: SancionDTO) {
     acciones.append(cerrar);
   }
   const vigencia = s.fecha_fin
-    ? `${soloFecha(s.fecha_inicio)} al ${soloFecha(s.fecha_fin)}`
+    ? `${soloFecha(s.fecha_inicio)} → ${soloFecha(s.fecha_fin)}`
     : `Desde ${soloFecha(s.fecha_inicio)} hasta su resolución`;
-  const detalle = [s.recurso, s.motivo, s.monto ? `${s.moneda} ${s.monto}` : null, s.resolucion]
-    .filter(Boolean).join(' · ');
-  return el('tr', {},
-    el('td', {}, s.usuario), el('td', {}, origen(s.origen)),
-    el('td', {}, detalle), el('td', {}, vigencia),
-    el('td', {}, el('span', { class: `estado ${s.estado === 'ACTIVA' ? 'malo' : 'ok'}` },
-      s.estado === 'ACTIVA' ? 'Activa' : 'Cerrada')),
-    ...(puedeCerrar ? [el('td', {}, acciones)] : []));
+  const monto = s.monto ? `${s.moneda === 'PEN' ? 'S/' : s.moneda} ${s.monto}` : null;
+  const activa = s.estado === 'ACTIVA';
+  // Tres columnas: quién y por qué · cuándo y cuánto · acción.
+  return el('li', { class: 'prestamo fila-lista fila-sancion' },
+    el('span', { class: 'marcador' }),
+    el('div', {},
+      el('h3', {}, s.usuario, ' ', el('span', { class: 'etiqueta-rol' }, origen(s.origen)), ' ',
+        el('span', { class: `estado ${activa ? 'malo' : 'ok'}` }, activa ? 'Activa' : 'Cerrada')),
+      s.recurso ? el('div', { class: 'meta' }, s.recurso) : null,
+      el('div', { class: 'meta secundaria' }, s.motivo)),
+    el('div', { class: 'sancion-plazo' },
+      el('div', { class: 'meta' }, vigencia),
+      monto ? el('strong', { class: 'sancion-monto' }, monto) : null,
+      s.resolucion ? el('div', { class: 'meta secundaria' }, `Resolución: ${s.resolucion}`) : null),
+    acciones);
 }
 
 const CONDICION = { DANADO: 'Dañado', PERDIDO: 'Perdido' } as const;
@@ -42,9 +50,12 @@ let recursos: RecursoSancionableDTO[] = [];
 
 async function cargarRecursos() {
   const usuario = $<HTMLSelectElement>('#usuario').value;
-  recursos = usuario
+  const lista = usuario
     ? await api.get<RecursoSancionableDTO[]>('/api/sanciones/recursos', { usuario_id: usuario })
     : [];
+  // Si mientras tanto se eligió otro usuario, esta respuesta llegó tarde: se descarta.
+  if ($<HTMLSelectElement>('#usuario').value !== usuario) return;
+  recursos = lista;
   opciones($<HTMLSelectElement>('#recurso'), recursos.map((r, i) => [String(i),
     `${r.codigo} · ${r.nombre} · ${CONDICION[r.condicion]} · préstamo #${r.prestamo_id}`]),
   recursos.length ? 'Elija el recurso' : 'Este usuario no tiene recursos devueltos dañados o perdidos');
@@ -73,8 +84,7 @@ async function cargar() {
     });
     const filas = $('#filas');
     filas.replaceChildren(...sanciones.map(fila));
-    if (!sanciones.length) filas.append(el('tr', {},
-      el('td', { colspan: puedeCerrar ? '6' : '5', class: 'vacio' }, 'No hay sanciones con este estado.')));
+    if (!sanciones.length) filas.append(el('li', { class: 'vacio' }, el('span'), 'No hay sanciones con este estado.'));
   } catch (error) { avisar(mensajeDe(error), true); }
 }
 
@@ -82,7 +92,6 @@ const sesion = await exigirSesion();
 if (sesion) {
   const puedeRegistrar = tienePermiso(sesion, 'GENERAR_SANCION_MANUAL');
   puedeCerrar = tienePermiso(sesion, 'LEVANTAR_SANCION');
-  $('#col-acciones').hidden = !puedeCerrar;
   if (puedeRegistrar) {
     $('#registro').hidden = false;
     try {
@@ -90,12 +99,13 @@ if (sesion) {
       const usuarios = await api.get<UsuarioDTO[]>('/api/usuarios/prestatarios', { todos: 'true' });
       opciones($<HTMLSelectElement>('#usuario'),
         usuarios.map((u) => [String(u.id), `${u.nombre} (${u.correo})`]));
+      // Antes de la carga inicial: un cambio de usuario durante ella no debe perderse.
+      $('#usuario').addEventListener('change', () => {
+        cargarRecursos().catch((error) => avisar(mensajeDe(error), true));
+      });
+      $('#recurso').addEventListener('change', elegirRecurso);
       await cargarRecursos();
     } catch (error) { avisar(mensajeDe(error), true); }
-    $('#usuario').addEventListener('change', () => {
-      cargarRecursos().catch((error) => avisar(mensajeDe(error), true));
-    });
-    $('#recurso').addEventListener('change', elegirRecurso);
     $('#formulario').addEventListener('submit', async (evento) => {
       evento.preventDefault();
       const dias = $<HTMLInputElement>('#dias').value;
