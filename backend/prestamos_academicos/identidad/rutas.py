@@ -4,7 +4,7 @@ from flask import Blueprint, g, jsonify, request
 
 from .dominio import Permiso
 from ..compartido import validacion as v
-from ..compartido import NoAutenticado, SinPermiso
+from ..compartido import ErrorAplicacion, NoAutenticado, SinPermiso
 from ..compartido.autenticacion import (
     requiere_autenticacion, requiere_permiso, servicios,
 )
@@ -158,7 +158,10 @@ def obtener_usuario(usuario_id):
 @bp.get("/usuarios/prestatarios")
 @requiere_autenticacion
 def listar_prestatarios():
-    parametros_permitidos("q", "todos")
+    parametros_permitidos("q", "todos", "rol")
+    rol = texto_consulta("rol", maximo=20)
+    if rol is not None and rol.upper() not in ("ESTUDIANTE", "DOCENTE", "ADMINISTRATIVO"):
+        raise ErrorAplicacion("«rol» debe ser ESTUDIANTE, DOCENTE o ADMINISTRATIVO.", 400)
     # todos=true (historial): también sancionados o inhabilitados, sin tope; basta el
     # historial global, que el espacio de administración tiene sin CONSULTAR_PRESTATARIOS.
     # Por defecto (préstamos, sanciones): solo habilitados, 50 como máximo para la búsqueda.
@@ -169,7 +172,8 @@ def listar_prestatarios():
     usuarios = servicios().identidad.listar_usuarios(
         texto=texto_consulta("q", maximo=120), habilitado=None if todos else True)
     # Solo quien puede recibir préstamos (estudiante, docente, administrativo).
-    prestatarios = [u for u in usuarios if u.esPrestatario()]
+    prestatarios = [u for u in usuarios if u.esPrestatario() and (
+        rol is None or rol.upper() in (r.value for r in u.rolesPrestatarios()))]
     return jsonify([prestatario_a_json(u) for u in
                     (prestatarios if todos else prestatarios[:50])])
 

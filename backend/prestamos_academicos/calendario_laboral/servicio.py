@@ -19,6 +19,11 @@ MAX_RANGO_CALENDARIO = 366
 NO_PRESTABLES = {
     EstadoItem.EN_MANTENIMIENTO, EstadoItem.DADO_DE_BAJA, EstadoItem.EXTRAVIADO,
 }
+MOTIVO_ESTADO = {
+    EstadoItem.EN_MANTENIMIENTO: "En mantenimiento",
+    EstadoItem.DADO_DE_BAJA: "Dado de baja",
+    EstadoItem.EXTRAVIADO: "Extraviado",
+}
 
 
 class CalendarioLaboralApplicationService:
@@ -292,30 +297,48 @@ class CalendarioLaboralApplicationService:
 
     def inventario_fecha(self, fecha, *, texto=None, tipo=None, estado=None,
                          pagina=1, limite=15):
-        """Vista protegida: disponibilidad derivada e identidad del responsable."""
+        """Vista protegida: disponibilidad derivada e identidad del responsable.
+
+        Una fecha pasada se reconstruye con los préstamos de ese día, incluso los ya
+        devueltos; el estado físico y la regla de "libre desde" solo valen de hoy en adelante.
+        """
+        hoy = self.reloj.hoy()
+        pasado = fecha < hoy
         with self._uow() as uow:
             items, _ = uow.items.buscar(
                 texto=texto, tipo=tipo, categoria=None, estado=None,
                 pagina=1, limite=100_000)
-            prestamos = uow.prestamos.find_activos()
+            prestamos = (uow.prestamos.find_en_curso_cerca_de(fecha) if pasado
+                         else uow.prestamos.find_activos())
             nombres = uow.usuarios.nombres_de(
                 [p.usuarioId.valor for p in prestamos]
                 + [r.usuarioId.valor for item in items
                    for r in uow.reservas.find_activas_por_item(item.id.valor)])
             filas = []
+            def fin_real(p):
+                """Último día en que el préstamo tuvo el recurso."""
+                if p.fechaDevolucionReal is not None:
+                    return self.reloj.fecha_local(p.fechaDevolucionReal)
+                return max(p.fechaDevolucionEsperada, hoy)
+
             for item in items:
                 asignacion = None
+                motivo = None
                 estado_fecha = "DISPONIBLE"
-                libre_desde = self.disponible_desde(uow, item.id.valor)
-                if (item.estado in NO_PRESTABLES or not self.es_laborable(uow, fecha)
-                        or (libre_desde is not None and fecha < libre_desde)):
+                libre_desde = None if pasado else self.disponible_desde(uow, item.id.valor)
+                if not self.es_laborable(uow, fecha):
+                    estado_fecha, motivo = "NO_DISPONIBLE", "Día no laborable"
+                elif not pasado and item.estado in NO_PRESTABLES:
+                    estado_fecha, motivo = "NO_DISPONIBLE", MOTIVO_ESTADO[item.estado]
+                elif libre_desde is not None and fecha < libre_desde:
                     estado_fecha = "NO_DISPONIBLE"
+                    motivo = f"Devuelto recientemente; se presta desde el {libre_desde.isoformat()}"
                 else:
                     prestamo = next((p for p in prestamos if any(
                         d.itemId.valor == item.id.valor for d in p.detalles)
                         and p.fechaDevolucionEsperada is not None
                         and self.reloj.fecha_local(p.fechaEntrega) <= fecha
-                        <= max(p.fechaDevolucionEsperada, self.reloj.hoy())), None)
+                        <= fin_real(p)), None)
                     confirmadas = uow.reservas.find_confirmadas_solapadas(
                         item.id.valor, fecha, fecha)
                     if prestamo:
@@ -327,6 +350,8 @@ class CalendarioLaboralApplicationService:
                                 prestamo.fechaEntrega).isoformat(),
                             "fecha_fin": prestamo.fechaDevolucionEsperada.isoformat(),
                             "prestamo_id": prestamo.id.valor,
+                            "devuelto": (self.reloj.fecha_local(prestamo.fechaDevolucionReal)
+                                         .isoformat() if prestamo.fechaDevolucionReal else None),
                         }
                     elif confirmadas:
                         reserva = confirmadas[0]
@@ -338,7 +363,7 @@ class CalendarioLaboralApplicationService:
                             "fecha_fin": reserva.fechaFin.isoformat(),
                             "reserva_id": reserva.id.valor,
                         }
-                    elif item.estado == EstadoItem.PRESTADO:
+                    elif item.estado == EstadoItem.PRESTADO and not pasado:
                         estado_fecha = "PRESTADO"
                 pendientes = uow.reservas.find_pendientes_solapadas(
                     item.id.valor, fecha, fecha)
@@ -353,6 +378,7 @@ class CalendarioLaboralApplicationService:
                     "estado_fisico": item.estado.value,
                     "estado_fecha": estado_fecha,
                     "asignacion": asignacion,
+                    "motivo": motivo,
                     "solicitudes_pendientes": len(pendientes),
                     "atributos": {k: valor for k, valor in
                                   item.atributosEspecificos().items()

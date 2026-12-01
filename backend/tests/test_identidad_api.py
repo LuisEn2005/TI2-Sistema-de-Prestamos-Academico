@@ -193,6 +193,11 @@ class GestionUsuariosTest(ApiBase):
         filtrados = self.cliente.get(
             "/api/usuarios/prestatarios?q=villasante", headers=gestor).json
         self.assertEqual([u["nombre"] for u in filtrados], ["Jesus Gustavo Perez Villasante"])
+        docentes = self.cliente.get("/api/usuarios/prestatarios?rol=DOCENTE", headers=gestor).json
+        self.assertIn(DOCENTE, [u["correo"] for u in docentes])
+        self.assertTrue(all("DOCENTE" in u["roles"] for u in docentes))
+        self.assertEqual(self.cliente.get(
+            "/api/usuarios/prestatarios?rol=GESTOR", headers=gestor).status_code, 400)
 
     def test_registrar_usuario_usa_politicas_por_rol_y_modalidad(self):
         h = self.ingresar()

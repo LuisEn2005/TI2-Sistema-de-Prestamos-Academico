@@ -221,6 +221,31 @@ class CalendarioRangosTest(ApiBase):
         self.assertEqual(self.cliente.get(
             "/api/inventario?fecha=2026-10-21", headers=estudiante).status_code, 403)
 
+    def test_inventario_de_una_fecha_pasada_muestra_prestamos_ya_devueltos(self):
+        admin = self.ingresar(ADMIN, espacio="INVENTARIO")
+        prestamo = self._prestamo(admin).json                       # entregado el 19-oct
+        self.reloj.instante += timedelta(days=2)                    # 21-oct
+        devuelto = self.cliente.post(
+            f"/api/prestamos/{prestamo['id']}/devolucion", headers=admin,
+            json={"condiciones": [{"item_id": i["item_id"], "condicion": "BUEN_ESTADO"}
+                            for i in prestamo["items"]]})
+        self.assertEqual(devuelto.status_code, 200, devuelto.json)
+        self.reloj.instante += timedelta(days=2)                    # hoy: 23-oct
+
+        def consulta(fecha):
+            vista = self.cliente.get("/api/inventario", headers=admin,
+                                     query_string={"fecha": fecha, "q": "LIB-CLRS"})
+            return next(i for i in vista.json["items"] if i["codigo"] == "LIB-CLRS")
+
+        martes = consulta("2026-10-20")
+        self.assertEqual(martes["estado_fecha"], "PRESTADO")
+        self.assertEqual((martes["asignacion"]["usuario"], martes["asignacion"]["devuelto"]),
+                         ("Jesus Gustavo Perez Villasante", "2026-10-21"))
+        self.assertEqual(consulta("2026-10-22")["estado_fecha"], "DISPONIBLE")
+        domingo = consulta("2026-10-18")
+        self.assertEqual((domingo["estado_fecha"], domingo["motivo"]),
+                         ("NO_DISPONIBLE", "Día no laborable"))
+
     def test_solo_administrador_gestiona_y_puede_editar_cierres(self):
         estudiante = self.ingresar(ESTUDIANTE)
         cuerpo = {

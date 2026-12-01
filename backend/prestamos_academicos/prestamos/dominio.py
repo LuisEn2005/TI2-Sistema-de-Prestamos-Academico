@@ -165,6 +165,11 @@ class IPrestamoRepository(ABC):
     def find_activos(self) -> List[Prestamo]: ...
 
     @abstractmethod
+    def find_en_curso_cerca_de(self, fecha: date) -> List[Prestamo]:
+        """Préstamos (devueltos o no) entregados hasta `fecha` y sin devolver antes de ella;
+        con un día de margen para que el llamador filtre en hora local."""
+
+    @abstractmethod
     def buscar(self, *, usuario_id: Optional[int] = None,
                estado: Optional[str] = None, hoy: Optional[date] = None,
                pagina: int = 1, limite: int = 20) -> Tuple[List[Prestamo], int]: ...

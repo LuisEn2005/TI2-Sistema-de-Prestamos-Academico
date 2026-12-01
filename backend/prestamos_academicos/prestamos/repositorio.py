@@ -1,4 +1,6 @@
-from sqlalchemy import func, select
+from datetime import datetime, time, timedelta
+
+from sqlalchemy import func, or_, select
 
 from .dominio import IPrestamoRepository
 from ..base_datos import mapeadores
@@ -51,6 +53,16 @@ class SqlAlchemyPrestamoRepository(IPrestamoRepository):
     def find_activos(self):
         filas = self.sesion.scalars(
             select(PrestamoDB).where(PrestamoDB.fecha_devolucion.is_(None))
+            .order_by(PrestamoDB.id.desc()))
+        return self._a_dominio(list(filas))
+
+    def find_en_curso_cerca_de(self, fecha):
+        desde = datetime.combine(fecha - timedelta(days=1), time.min)
+        hasta = datetime.combine(fecha + timedelta(days=1), time.max)
+        filas = self.sesion.scalars(
+            select(PrestamoDB).where(
+                PrestamoDB.fecha_prestamo <= hasta,
+                or_(PrestamoDB.fecha_devolucion.is_(None), PrestamoDB.fecha_devolucion >= desde))
             .order_by(PrestamoDB.id.desc()))
         return self._a_dominio(list(filas))
 
